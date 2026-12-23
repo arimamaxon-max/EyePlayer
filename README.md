@@ -63,6 +63,30 @@ YouTube + SoundCloud в одной библиотеке · 3D ASCII-глаз п�
 
 ---
 
+## Структура репозитория и сборка из исходников
+
+```text
+windows/   — исходники ПК-версии (C# WinForms, .NET Framework 4)
+android/   — исходники Android-версии (Kotlin, Jetpack Compose, Media3 ExoPlayer)
+assets/    — иконка EyePlayer
+```
+
+### Windows
+```powershell
+cd windows
+.\setup_deps.ps1   # скачивает mpv.exe и yt-dlp.exe в bin/
+.\build.ps1        # собирает FrostEyePlayer.exe
+```
+
+### Android
+Открой папку `android/` в Android Studio (JDK 17) или собери через Gradle:
+```bash
+cd android
+gradle assembleDebug
+```
+
+---
+
 ## Частые вопросы
 
 <details>
@@ -71,13 +95,13 @@ YouTube + SoundCloud в одной библиотеке · 3D ASCII-глаз п�
 </details>
 
 <details>
-<summary><b>Есть ли в архиве чужие данные или cookies?</b></summary>
-Нет. В релизы выкладываются только чистые исполняемые файлы (`EyePlayer.exe`, `bin/mpv.exe`, `bin/yt-dlp.exe`, `EyePlayer-Android.apk`). Вход в аккаунт хранится строго локально на твоём устройстве.
+<summary><b>Есть ли в репозитории или архиве личные данные / cookies?</b></summary>
+Нет. Вся папка <code>data/</code>, cookies, токены и <code>local.properties</code> исключены через <code>.gitignore</code>. Вход в аккаунт хранится строго локально на твоём устройстве.
 </details>
 
 <details>
 <summary><b>Windows удаляет или блокирует файл при запуске?</b></summary>
-Добавь папку с `EyePlayer.exe` в исключения антивируса и убедись, что архив полностью распакован, а не запускается прямо из окна WinRAR/Проводника.
+Добавь папку с <code>EyePlayer.exe</code> в исключения антивируса и убедись, что архив полностью распакован, а не запускается прямо из окна WinRAR/Проводника.
 </details>
 
 ---

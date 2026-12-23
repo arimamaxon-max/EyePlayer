@@ -1,0 +1,32 @@
+# Personal data, cookies, sessions, logs (NEVER commit)
+data/
+**/data/
+*.log
+*.cookie
+cookies.txt
+yt_login_profile/
+settings.json
+last_playback_error.log
+
+# Binaries & build outputs
+bin/
+**/bin/
+*.exe
+*.apk
+*.aab
+*.old
+*.bak
+*.zip
+*.dll
+
+# Android / Gradle / IDE
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+captures/
+*.keystore
+*.jks
+.DS_Store
+Thumbs.db
