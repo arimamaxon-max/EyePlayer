@@ -1,6 +1,6 @@
 # Personal data, cookies, sessions, logs (NEVER commit)
-data/
-**/data/
+/data/
+windows/data/
 *.log
 *.cookie
 cookies.txt
@@ -9,8 +9,8 @@ settings.json
 last_playback_error.log
 
 # Binaries & build outputs
-bin/
-**/bin/
+/bin/
+windows/bin/
 *.exe
 *.apk
 *.aab
