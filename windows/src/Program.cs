@@ -24,7 +24,7 @@ namespace FrostEyePlayer
         [DllImport("user32.dll")]
         private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
-        public static readonly uint WM_FROSTEYE_SHOW = RegisterWindowMessage("FrostEyePlayer_ShowWindow");
+        public static readonly uint WM_FROSTEYE_SHOW = RegisterWindowMessage("EyePlayer_ShowWindow");
 
         [STAThread]
         public static int Main(string[] args)
@@ -63,7 +63,7 @@ namespace FrostEyePlayer
             }
 
             bool createdNew;
-            using (Mutex mutex = new Mutex(true, @"Local\FrostEyePlayer_SingleInstance_Mutex", out createdNew))
+            using (Mutex mutex = new Mutex(true, @"Local\EyePlayer_SingleInstance_Mutex", out createdNew))
             {
                 if (!createdNew)
                 {
@@ -71,11 +71,21 @@ namespace FrostEyePlayer
                     return 0;
                 }
 
+                // Kill any orphaned mpv.exe / yt-dlp.exe left over from an earlier crashed session
+                ChildProcessJob.CleanupOrphans(baseDir);
+
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                using (MainForm form = new MainForm(baseDir, startMinimized))
+                try
                 {
-                    Application.Run(form);
+                    using (MainForm form = new MainForm(baseDir, startMinimized))
+                    {
+                        Application.Run(form);
+                    }
+                }
+                finally
+                {
+                    ChildProcessJob.CloseJob();
                 }
             }
             return 0;
@@ -142,7 +152,7 @@ namespace FrostEyePlayer
 
         private static int RunTestUrl(string baseDir, string url)
         {
-            Console.WriteLine("=== FrostEyePlayer Live URL Test ===");
+            Console.WriteLine("=== EyePlayer Live URL Test ===");
             Console.WriteLine("URL: " + url);
             try
             {
@@ -182,7 +192,7 @@ namespace FrostEyePlayer
 
         private static int RunSelfTests(string baseDir)
         {
-            Console.WriteLine("=== FrostEyePlayer Self-Test ===");
+            Console.WriteLine("=== EyePlayer Self-Test ===");
             bool allOk = true;
 
             // 1. AsciiEyeRenderer performance, pitch direction, Obsidian theme & audio reactivity

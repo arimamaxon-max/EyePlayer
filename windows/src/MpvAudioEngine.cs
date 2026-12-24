@@ -108,7 +108,7 @@ namespace FrostEyePlayer
                 }
 
                 int myPid = Process.GetCurrentProcess().Id;
-                _pipeName = string.Format("frosteye_mpv_{0}_{1}", myPid, Environment.TickCount & 0xFFFF);
+                _pipeName = string.Format("eyeplayer_mpv_{0}_{1}", myPid, Environment.TickCount & 0xFFFF);
                 string fullPipe = @"\\.\pipe\" + _pipeName;
 
                 StringBuilder args = new StringBuilder();
@@ -136,6 +136,7 @@ namespace FrostEyePlayer
                 _process = new Process();
                 _process.StartInfo = psi;
                 _process.Start();
+                ChildProcessJob.Attach(_process);
 
                 NamedPipeClientStream client = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
                 bool connected = false;

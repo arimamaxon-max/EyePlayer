@@ -2301,6 +2301,7 @@ namespace FrostEyePlayer
                     };
 
                     proc.Start();
+                    ChildProcessJob.Attach(proc);
                     proc.BeginOutputReadLine();
                     proc.BeginErrorReadLine();
 

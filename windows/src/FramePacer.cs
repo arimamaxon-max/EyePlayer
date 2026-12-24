@@ -77,7 +77,7 @@ namespace FrostEyePlayer
             _thread = new Thread(PacerLoop);
             _thread.IsBackground = true;
             _thread.Priority = ThreadPriority.AboveNormal;
-            _thread.Name = "FrostEyeVSyncPacer";
+            _thread.Name = "EyePlayerVSyncPacer";
             _thread.Start();
         }
 
@@ -165,6 +165,22 @@ namespace FrostEyePlayer
                 }
                 if (_disposing) break;
 
+                // Wait for the previous frame's OnPaint to finish BEFORE asking for another,
+                // giving Windows input queue clean breathing room so clicks/drags NEVER starve.
+                if (Interlocked.CompareExchange(ref _framePending, 1, 1) != 0)
+                {
+                    long pendingAge = _clock.ElapsedMilliseconds - Interlocked.Read(ref _pendingSinceMs);
+                    if (pendingAge > 250)
+                    {
+                        Interlocked.Exchange(ref _framePending, 0);
+                    }
+                    else
+                    {
+                        Thread.Sleep(2);
+                        continue;
+                    }
+                }
+
                 int hr = -1;
                 try
                 {
@@ -182,38 +198,25 @@ namespace FrostEyePlayer
                 double elapsed = nowMs - lastPostMs;
                 if (hr != 0)
                 {
-                    if (elapsed < (minFrameMs - 0.5))
-                    {
-                        int sleepMs = Math.Max(1, (int)Math.Floor(minFrameMs - elapsed));
-                        Thread.Sleep(sleepMs);
-                    }
+                    int sleepMs = Math.Max(2, (int)Math.Floor(minFrameMs - elapsed));
+                    Thread.Sleep(sleepMs);
                 }
                 else if (_ecoMode && elapsed < 32.0)
                 {
-                    int sleepMs = Math.Max(1, (int)Math.Floor(33.0 - elapsed));
+                    int sleepMs = Math.Max(2, (int)Math.Floor(33.0 - elapsed));
                     Thread.Sleep(sleepMs);
                 }
-                else if (elapsed < (minFrameMs * 0.55))
+                else if (elapsed < (minFrameMs * 0.70))
                 {
-                    // Guard only against spurious double DWM wakeups; never oversleep past native Hz!
+                    // Guard against rapid spurious DWM wakeups AND always yield to input queue!
+                    Thread.Sleep(2);
                     continue;
                 }
 
                 if (_disposing || !_activeGate.IsSet) continue;
 
-                if (Interlocked.CompareExchange(ref _framePending, 1, 1) != 0)
-                {
-                    long pendingAge = _clock.ElapsedMilliseconds - Interlocked.Read(ref _pendingSinceMs);
-                    if (pendingAge > 250)
-                    {
-                        Interlocked.Exchange(ref _framePending, 0);
-                    }
-                    else
-                    {
-                        Thread.Sleep(2);
-                        continue;
-                    }
-                }
+                // Small 1ms yield so UI thread drains queued mouse/click/scroll events cleanly.
+                Thread.Sleep(1);
 
                 if (_hwnd != IntPtr.Zero && Interlocked.CompareExchange(ref _framePending, 1, 0) == 0)
                 {

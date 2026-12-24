@@ -6,8 +6,11 @@ if (-not (Test-Path $Csc)) {
     throw "csc.exe not found at $Csc"
 }
 
-$OutExe = Join-Path $Root "FrostEyePlayer.exe"
-$IconPath = Join-Path $Root "frosteye.ico"
+$OutExe = Join-Path $Root "EyePlayer.exe"
+$IconPath = Join-Path $Root "eyeplayer_apple.ico"
+if (-not (Test-Path $IconPath)) {
+    $IconPath = Join-Path $Root "frosteye.ico"
+}
 $LogoPath = Join-Path $Root "src\eyeplayer_logo.png"
 $Sources = Get-ChildItem -Path (Join-Path $Root "src") -Filter "*.cs" | ForEach-Object { $_.FullName }
 
@@ -65,7 +68,7 @@ if ($AllWinRtPresent) {
 
 $ArgsList += $Sources
 
-Write-Host "Building FrostEyePlayer.exe..."
+Write-Host "Building EyePlayer.exe..."
 & $Csc @ArgsList
 if ($LASTEXITCODE -ne 0) {
     throw "Compilation failed with exit code $LASTEXITCODE"

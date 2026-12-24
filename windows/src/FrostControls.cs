@@ -94,7 +94,8 @@ namespace FrostEyePlayer
     public static class StartupHelper
     {
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string ValueName = "FrostEyePlayer";
+        private const string ValueName = "EyePlayer";
+        private const string LegacyValueName = "FrostEyePlayer";
 
         public static bool IsAutoStartEnabled()
         {
@@ -103,7 +104,7 @@ namespace FrostEyePlayer
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false))
                 {
                     if (key == null) return false;
-                    object val = key.GetValue(ValueName);
+                    object val = key.GetValue(ValueName) ?? key.GetValue(LegacyValueName);
                     return val != null && !string.IsNullOrWhiteSpace(val.ToString());
                 }
             }
@@ -120,6 +121,10 @@ namespace FrostEyePlayer
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true) ?? Registry.CurrentUser.CreateSubKey(RunKeyPath))
                 {
                     if (key == null) return false;
+                    if (key.GetValue(LegacyValueName) != null)
+                    {
+                        key.DeleteValue(LegacyValueName, false);
+                    }
                     if (enabled)
                     {
                         if (string.IsNullOrEmpty(exePath)) return false;

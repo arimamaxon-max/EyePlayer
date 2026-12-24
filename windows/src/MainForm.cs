@@ -821,8 +821,9 @@ namespace FrostEyePlayer
                 bool needPaint = OnVSyncFrame();
                 if (needPaint && Visible && WindowState != FormWindowState.Minimized)
                 {
+                    // NEVER call Update() synchronously inside posted WM_APP messages —
+                    // it starves Win32 click/mouse/drag input! Invalidate(false) yields cleanly.
                     Invalidate(false);
-                    Update();
                 }
                 else if (_pacer != null)
                 {
@@ -6651,7 +6652,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.3.3)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.3.4)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -6720,7 +6721,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.3.3";
+            const string currentVersion = "1.3.4";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
@@ -6832,6 +6833,7 @@ namespace FrostEyePlayer
                 if (_lyricsService != null) { _lyricsService.Dispose(); }
                 if (_mpv != null) { _mpv.Dispose(); }
                 if (_yt != null) { _yt.Dispose(); }
+                ChildProcessJob.CloseJob();
                 if (_renderer != null) { _renderer.Dispose(); }
                 if (_auraBmp != null) { _auraBmp.Dispose(); _auraBmp = null; }
             if (_panelCacheBmp != null) { _panelCacheBmp.Dispose(); _panelCacheBmp = null; }
