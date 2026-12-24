@@ -1780,6 +1780,81 @@ namespace FrostEyePlayer
                     g.FillEllipse(core, hx - cr, hy - cr, cr * 2f, cr * 2f);
                 }
             }
+
+            // 4. Periodic cinematic mini Black Holes ("чёрные дыры") materializing gently along outer flanks!
+            DrawPeriodicBlackHole(g, stX + stW * 0.16f, h * 0.22f, 16f, t, 18.0f, 1.5f, accent);
+            DrawPeriodicBlackHole(g, stX + stW * 0.85f, h * 0.42f, 19f, t, 23.0f, 10.5f, accent);
+        }
+
+        private static void DrawPeriodicBlackHole(Graphics g, float bx, float by, float rHole, float t, float period, float offset, Color accent)
+        {
+            float cyc = ((t + offset) % period) / period;
+            // Visible for ~46% of each cycle (smooth materialization -> linger -> dissolve)
+            if (cyc > 0.46f) return;
+            float u = cyc / 0.46f;
+            float vis = (float)Math.Sin(u * Math.PI);
+            vis = vis * vis * (3f - 2f * vis);
+            if (vis < 0.03f) return;
+
+            float haloR = rHole * 3.4f;
+            RectangleF haloRect = new RectangleF(bx - haloR, by - haloR, haloR * 2f, haloR * 2f);
+            using (GraphicsPath hp = new GraphicsPath())
+            {
+                hp.AddEllipse(haloRect);
+                using (PathGradientBrush hgb = new PathGradientBrush(hp))
+                {
+                    hgb.CenterColor = Color.FromArgb((int)(56 * vis), accent);
+                    hgb.SurroundColors = new Color[] { Color.FromArgb(0, accent) };
+                    g.FillEllipse(hgb, haloRect);
+                }
+            }
+
+            GraphicsState st = g.Save();
+            g.TranslateTransform(bx, by);
+            g.RotateTransform(-19f + (float)Math.Sin(t * 0.35f) * 3.5f);
+
+            // Back half of tilted swirling accretion disk (behind event horizon)
+            float diskW = rHole * 4.4f;
+            float diskH = rHole * 1.15f;
+            RectangleF diskR = new RectangleF(-diskW * 0.5f, -diskH * 0.5f, diskW, diskH);
+            using (Pen backOuter = new Pen(Color.FromArgb((int)(92 * vis), accent), 3.0f))
+            using (Pen backInner = new Pen(Color.FromArgb((int)(145 * vis), 245, 248, 255), 1.4f))
+            {
+                backOuter.StartCap = LineCap.Round; backOuter.EndCap = LineCap.Round;
+                backInner.StartCap = LineCap.Round; backInner.EndCap = LineCap.Round;
+                g.DrawArc(backOuter, diskR, 180f, 180f);
+                g.DrawArc(backInner, new RectangleF(-diskW * 0.42f, -diskH * 0.38f, diskW * 0.84f, diskH * 0.76f), 185f, 170f);
+            }
+
+            // Pitch-black event horizon + razor-thin luminous photon ring
+            float eR = rHole * (0.94f + 0.06f * (float)Math.Sin(t * 1.4f));
+            using (SolidBrush voidBr = new SolidBrush(Color.FromArgb((int)(250 * vis), 1, 1, 3)))
+            using (Pen photon = new Pen(Color.FromArgb((int)(175 * vis), 245, 248, 255), 1.25f))
+            using (Pen photonOuter = new Pen(Color.FromArgb((int)(85 * vis), accent), 2.8f))
+            {
+                g.FillEllipse(voidBr, -eR, -eR, eR * 2f, eR * 2f);
+                g.DrawEllipse(photonOuter, -eR - 1.2f, -eR - 1.2f, (eR + 1.2f) * 2f, (eR + 1.2f) * 2f);
+                g.DrawEllipse(photon, -eR, -eR, eR * 2f, eR * 2f);
+            }
+
+            // Front half of swirling accretion disk crossing smoothly in front of event horizon
+            float swirl = (t * 95f) % 360f;
+            using (Pen frontGlow = new Pen(Color.FromArgb((int)(115 * vis), accent), 3.4f))
+            using (Pen frontCore = new Pen(Color.FromArgb((int)(205 * vis), 250, 252, 255), 1.5f))
+            {
+                frontGlow.StartCap = LineCap.Round; frontGlow.EndCap = LineCap.Round;
+                frontCore.StartCap = LineCap.Round; frontCore.EndCap = LineCap.Round;
+                g.DrawArc(frontGlow, diskR, 0f, 180f);
+                g.DrawArc(frontCore, new RectangleF(-diskW * 0.42f, -diskH * 0.38f, diskW * 0.84f, diskH * 0.76f), 5f, 170f);
+                float streakStart = (swirl % 150f);
+                using (Pen spark = new Pen(Color.FromArgb((int)(210 * vis), 255, 255, 255), 1.9f))
+                {
+                    spark.StartCap = LineCap.Round; spark.EndCap = LineCap.Round;
+                    g.DrawArc(spark, diskR, streakStart, 24f);
+                }
+            }
+
+            g.Restore(st);
         }
 
         private void DrawStartupIntroOverlay(Graphics g, Color accent)
@@ -1952,54 +2027,84 @@ namespace FrostEyePlayer
             g.InterpolationMode = prevInterp;
             g.CompositingQuality = prevQual;
 
-            // Editorial monochrome wordmark with smooth per-character tracking + gradient hairlines
+            // Editorial luxury two-tone wordmark: bold crisp "EYE" + airy light silver "PLAYER" (zero blending!)
             float titleT = EaseOutCubic(Clamp01((t - 0.78f) / 0.55f));
             float titleAlpha = titleT * overlayAlpha;
             if (titleAlpha > 0.01f)
             {
                 float ty = cy + 132f + (1f - titleT) * 14f - exitEase * 6f;
-                string word = "EYEPLAYER";
-                using (Font tf = new Font("Segoe UI", 13.0f, FontStyle.Bold))
-                using (SolidBrush tb = new SolidBrush(Color.FromArgb((int)(244 * titleAlpha), 248, 255)))
+                string w1 = "EYE";
+                string w2 = "PLAYER";
+                using (Font fEye = new Font("Segoe UI", 17.5f, FontStyle.Bold))
+                using (Font fPlayer = new Font("Segoe UI", 11.5f, FontStyle.Regular))
+                using (SolidBrush bEye = new SolidBrush(Color.FromArgb((int)(252 * titleAlpha), 250, 252, 255)))
+                using (SolidBrush bPlayer = new SolidBrush(Color.FromArgb((int)(168 * titleAlpha), 206, 216, 234)))
                 {
-                    float track = 7.5f;
-                    float totalW = 0f;
-                    float[] widths = new float[word.Length];
-                    for (int ci = 0; ci < word.Length; ci++)
+                    float tr1 = 5.5f;
+                    float tr2 = 7.8f;
+                    float wEye = 0f;
+                    float[] ww1 = new float[w1.Length];
+                    for (int ci = 0; ci < w1.Length; ci++)
                     {
-                        widths[ci] = g.MeasureString(word[ci].ToString(), tf, 100, StringFormat.GenericTypographic).Width;
-                        totalW += widths[ci] + (ci < word.Length - 1 ? track : 0f);
+                        ww1[ci] = g.MeasureString(w1[ci].ToString(), fEye, 100, StringFormat.GenericTypographic).Width;
+                        wEye += ww1[ci] + (ci < w1.Length - 1 ? tr1 : 0f);
                     }
-                    float curX = cx - totalW * 0.5f;
-                    for (int ci = 0; ci < word.Length; ci++)
+                    float wPl = 0f;
+                    float[] ww2 = new float[w2.Length];
+                    for (int ci = 0; ci < w2.Length; ci++)
                     {
-                        g.DrawString(word[ci].ToString(), tf, tb, curX, ty - 10f, StringFormat.GenericTypographic);
-                        curX += widths[ci] + track;
+                        ww2[ci] = g.MeasureString(w2[ci].ToString(), fPlayer, 100, StringFormat.GenericTypographic).Width;
+                        wPl += ww2[ci] + (ci < w2.Length - 1 ? tr2 : 0f);
                     }
+                    float midGap = 24f;
+                    float totalW = wEye + midGap + wPl;
+                    float startX = cx - totalW * 0.5f;
+
+                    float curX = startX;
+                    for (int ci = 0; ci < w1.Length; ci++)
+                    {
+                        g.DrawString(w1[ci].ToString(), fEye, bEye, curX, ty - 13f, StringFormat.GenericTypographic);
+                        curX += ww1[ci] + tr1;
+                    }
+
+                    // Delicate glowing vertical hairline separator between EYE and PLAYER
+                    float sepX = startX + wEye + midGap * 0.5f;
+                    using (Pen sepP = new Pen(Color.FromArgb((int)(155 * titleAlpha), accent), 1.3f))
+                    {
+                        g.DrawLine(sepP, sepX, ty - 8f, sepX, ty + 6f);
+                    }
+
+                    curX = startX + wEye + midGap;
+                    for (int ci = 0; ci < w2.Length; ci++)
+                    {
+                        g.DrawString(w2[ci].ToString(), fPlayer, bPlayer, curX, ty - 8.5f, StringFormat.GenericTypographic);
+                        curX += ww2[ci] + tr2;
+                    }
+
                     using (LinearGradientBrush lGrad = new LinearGradientBrush(
-                        new PointF(cx - totalW * 0.5f - 66f, ty),
-                        new PointF(cx - totalW * 0.5f - 14f, ty),
+                        new PointF(startX - 58f, ty - 1f),
+                        new PointF(startX - 16f, ty - 1f),
                         Color.FromArgb(0, 255, 255, 255),
-                        Color.FromArgb((int)(90 * titleAlpha), 240, 245, 255)))
+                        Color.FromArgb((int)(82 * titleAlpha), 240, 245, 255)))
                     using (Pen lp = new Pen(lGrad, 1f))
                     {
-                        g.DrawLine(lp, cx - totalW * 0.5f - 66f, ty, cx - totalW * 0.5f - 14f, ty);
+                        g.DrawLine(lp, startX - 58f, ty - 1f, startX - 16f, ty - 1f);
                     }
                     using (LinearGradientBrush rGrad = new LinearGradientBrush(
-                        new PointF(cx + totalW * 0.5f + 14f, ty),
-                        new PointF(cx + totalW * 0.5f + 66f, ty),
-                        Color.FromArgb((int)(90 * titleAlpha), 240, 245, 255),
+                        new PointF(startX + totalW + 16f, ty - 1f),
+                        new PointF(startX + totalW + 58f, ty - 1f),
+                        Color.FromArgb((int)(82 * titleAlpha), 240, 245, 255),
                         Color.FromArgb(0, 255, 255, 255)))
                     using (Pen rp = new Pen(rGrad, 1f))
                     {
-                        g.DrawLine(rp, cx + totalW * 0.5f + 14f, ty, cx + totalW * 0.5f + 66f, ty);
+                        g.DrawLine(rp, startX + totalW + 16f, ty - 1f, startX + totalW + 58f, ty - 1f);
                     }
                 }
                 using (Font sfFont = new Font("Segoe UI", 7.6f, FontStyle.Regular))
-                using (SolidBrush sb = new SolidBrush(Color.FromArgb((int)(115 * titleAlpha), 210, 218, 232)))
+                using (SolidBrush sb = new SolidBrush(Color.FromArgb((int)(108 * titleAlpha), 205, 214, 228)))
                 using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
-                    g.DrawString("YOUTUBE  ·  SOUNDCLOUD", sfFont, sb, new RectangleF(cx - 160f, ty + 14f, 320f, 18f), sf);
+                    g.DrawString("YOUTUBE  ·  SOUNDCLOUD", sfFont, sb, new RectangleF(cx - 160f, ty + 16f, 320f, 18f), sf);
                 }
             }
         }
@@ -2050,99 +2155,31 @@ namespace FrostEyePlayer
         {
             float cx = Lerp(0.50f, 0.70f, _panelOpenAmt * _panelIntro) * ClientSize.Width;
             float cy = 0.40f * ClientSize.Height;
-            float baseRx = Math.Min(182f, Math.Max(128f, _stageRect.Width * 0.29f));
+            float baseRx = Math.Min(176f, Math.Max(124f, _stageRect.Width * 0.28f));
             float baseRy = baseRx * 0.68f;
             float phase = _audioMeter.Phase;
             bool active = _isPlaying && !_isPaused;
-            float ampScale = active ? (1.0f + _audioMeter.Level * 0.90f) : 0.24f;
-            float rotBase = _ambientTime * (active ? (0.42f + _audioMeter.Level * 0.58f) : 0.16f);
+            float ampScale = active ? (1.0f + _audioMeter.Level * 0.85f) : 0.20f;
 
-            // Clean balanced Apple/Leica optical reticle hugging the velvet eye (zero broken sticks!)
-            float orbitR = baseRx * 0.86f + (active ? _audioMeter.BassPulse * 11f : 0f);
-            float orbitR2 = orbitR * 1.13f;
-            int arcA = (int)((active ? Math.Min(165, 68 + (int)(_audioMeter.Level * 85f)) : 56) * _swEyeVisAmt);
+            // Ultra-clean minimal orbital ring: soft rotating accent arc pair + gentle bass wave!
+            // Zero cluttered dashed rings, zero ticks, zero text readout.
+            float rotBase = _ambientTime * (active ? (0.36f + _audioMeter.Level * 0.48f) : 0.14f);
+            float orbitR = baseRx * 0.90f + (active ? _audioMeter.BassPulse * 9f : 0f);
+            int arcA = (int)((active ? Math.Min(110, 44 + (int)(_audioMeter.Level * 58f)) : 30) * _swEyeVisAmt);
             if (arcA > 3)
             {
-                using (Pen dashPen = new Pen(Color.FromArgb(Math.Max(2, arcA / 2), 235, 242, 255), 0.9f))
-                using (Pen arcPen = new Pen(Color.FromArgb(arcA, accent), 1.4f))
-                using (Pen finePen = new Pen(Color.FromArgb(Math.Max(2, (int)(arcA * 0.65f)), 240, 246, 255), 1.0f))
+                using (Pen arcPen = new Pen(Color.FromArgb(arcA, accent), 1.15f))
                 {
-                    dashPen.DashPattern = new float[] { 2f, 6f };
                     arcPen.StartCap = LineCap.Round;
                     arcPen.EndCap = LineCap.Round;
-
-                    // Outer dotted optical calibration circle
-                    float dashR = orbitR * 1.06f;
-                    g.DrawEllipse(dashPen, cx - dashR, cy - dashR, dashR * 2f, dashR * 2f);
-
-                    // Primary accent sweep arcs
                     RectangleF or1 = new RectangleF(cx - orbitR, cy - orbitR, orbitR * 2f, orbitR * 2f);
                     float d1 = (float)(rotBase * 57.2958);
-                    g.DrawArc(arcPen, or1, d1, 58f);
-                    g.DrawArc(arcPen, or1, d1 + 180f, 58f);
-
-                    // Counter-rotating silver arcs
-                    RectangleF or2 = new RectangleF(cx - orbitR2, cy - orbitR2, orbitR2 * 2f, orbitR2 * 2f);
-                    float d2 = (float)(-rotBase * 0.68f * 57.2958);
-                    g.DrawArc(finePen, or2, d2 + 28f, 38f);
-                    g.DrawArc(finePen, or2, d2 + 208f, 38f);
-
-                    // 4 delicate cardinal ticks (N/S/E/W)
-                    for (int c = 0; c < 4; c++)
-                    {
-                        double ca = c * (Math.PI * 0.5);
-                        float ct = (float)Math.Cos(ca), st = (float)Math.Sin(ca);
-                        g.DrawLine(finePen, cx + ct * (orbitR2 + 2f), cy + st * (orbitR2 + 2f),
-                                            cx + ct * (orbitR2 + 9f), cy + st * (orbitR2 + 9f));
-                    }
-
-                    // Orbiting luminous micro-beads anchored cleanly to primary arc ring
-                    using (SolidBrush bead = new SolidBrush(Color.FromArgb(Math.Min(245, arcA + 65), accent)))
-                    using (SolidBrush glow = new SolidBrush(Color.FromArgb(Math.Max(10, arcA / 2), accent)))
-                    {
-                        for (int k = 0; k < 2; k++)
-                        {
-                            double ba = rotBase + k * Math.PI;
-                            float bx = cx + (float)Math.Cos(ba) * orbitR;
-                            float by = cy + (float)Math.Sin(ba) * orbitR;
-                            float br = active ? (2.2f + _audioMeter.BassPulse * 1.4f) : 1.9f;
-                            g.FillEllipse(glow, bx - br * 2.3f, by - br * 2.3f, br * 4.6f, br * 4.6f);
-                            g.FillEllipse(bead, bx - br, by - br, br * 2f, br * 2f);
-                        }
-                    }
+                    g.DrawArc(arcPen, or1, d1, 46f);
+                    g.DrawArc(arcPen, or1, d1 + 180f, 46f);
                 }
             }
 
-            // 2. Symmetric dual-wing radial harmonic equalizer bars on left & right flanks
-            int tickCount = 14;
-            int tickA = (int)((active ? Math.Min(185, 70 + (int)(_audioMeter.Level * 100f)) : 40) * _swEyeVisAmt);
-            if (tickA > 3)
-            {
-                using (Pen tp = new Pen(Color.FromArgb(tickA, accent), 1.55f))
-                {
-                    tp.StartCap = LineCap.Round;
-                    tp.EndCap = LineCap.Round;
-                    for (int side = -1; side <= 1; side += 2)
-                    {
-                        for (int j = 0; j < tickCount; j++)
-                        {
-                            float u = (j / (float)(tickCount - 1)) * 2f - 1f;
-                            double a = (side == 1 ? 0.0 : Math.PI) + u * 0.62;
-                            float band = _audioMeter.GetBand(Math.Min(4, Math.Abs((int)(u * 4.99f))));
-                            float ambientWave = 0.5f + 0.5f * (float)Math.Sin(_ambientTime * 2.1f + j * 0.55f);
-                            float rIn = orbitR2 + 8f;
-                            float len = active
-                                ? (4f + (band * 24f + _audioMeter.BassPulse * 8f) * (1f - Math.Abs(u) * 0.42f))
-                                : (3f + ambientWave * 4.5f * (1f - Math.Abs(u) * 0.5f));
-                            float ca = (float)Math.Cos(a);
-                            float sa = (float)Math.Sin(a);
-                            g.DrawLine(tp, cx + ca * rIn, cy + sa * rIn, cx + ca * (rIn + len), cy + sa * (rIn + len));
-                        }
-                    }
-                }
-            }
-
-            // 3. Organic bass-breathing closed waveform ring around the eye
+            // Organic bass-breathing closed waveform ring around the eye
             for (int i = 0; i < VisSegCount; i++)
             {
                 float t = (float)(i * (2.0 * Math.PI) / VisSegCount);
@@ -2152,34 +2189,23 @@ namespace FrostEyePlayer
                 float angleFold = Math.Abs((float)Math.Sin(t * 2.5f));
                 int bandIdx = Math.Min(4, (int)(angleFold * 4.99f));
                 float bandVal = _audioMeter.GetBand(bandIdx);
-                float wave1 = (float)Math.Sin(t * 5.0f + phase * 3.8f) * 2.8f;
-                float wave2 = (float)Math.Cos(t * 3.0f - phase * 2.6f) * 2.0f;
-                float disp = (bandVal * 20.0f + _audioMeter.BassPulse * 10.0f + wave1 + wave2) * ampScale * _swEyeVisAmt;
+                float wave1 = (float)Math.Sin(t * 5.0f + phase * 3.8f) * 2.6f;
+                float wave2 = (float)Math.Cos(t * 3.0f - phase * 2.6f) * 1.9f;
+                float disp = (bandVal * 19.0f + _audioMeter.BassPulse * 9.0f + wave1 + wave2) * ampScale * _swEyeVisAmt;
 
                 _visOuterPts[i] = new PointF(cx + cos * (baseRx + disp), cy + sin * (baseRy + disp * 0.85f));
-                float innerDisp = disp * 0.42f;
-                _visInnerPts[i] = new PointF(cx + cos * (baseRx * 0.90f - innerDisp), cy + sin * (baseRy * 0.90f - innerDisp * 0.82f));
+                float innerDisp = disp * 0.40f;
+                _visInnerPts[i] = new PointF(cx + cos * (baseRx * 0.91f - innerDisp), cy + sin * (baseRy * 0.91f - innerDisp * 0.82f));
             }
 
-            int outerAlpha = active ? Math.Min(130, 38 + (int)(_audioMeter.Level * 82f)) : 26;
-            int innerAlpha = active ? Math.Min(72, 20 + (int)(_audioMeter.BassPulse * 46f)) : 14;
+            int outerAlpha = active ? Math.Min(115, 34 + (int)(_audioMeter.Level * 72f)) : 22;
+            int innerAlpha = active ? Math.Min(58, 16 + (int)(_audioMeter.BassPulse * 38f)) : 12;
 
-            using (Pen outerPen = new Pen(Color.FromArgb((int)(outerAlpha * _swEyeVisAmt), accent), 1.35f))
-            using (Pen innerPen = new Pen(Color.FromArgb((int)(innerAlpha * _swEyeVisAmt), accent), 0.95f))
+            using (Pen outerPen = new Pen(Color.FromArgb((int)(outerAlpha * _swEyeVisAmt), accent), 1.3f))
+            using (Pen innerPen = new Pen(Color.FromArgb((int)(innerAlpha * _swEyeVisAmt), accent), 0.9f))
             {
                 g.DrawClosedCurve(outerPen, _visOuterPts, 0.45f, FillMode.Alternate);
                 g.DrawClosedCurve(innerPen, _visInnerPts, 0.45f, FillMode.Alternate);
-            }
-
-            // 4. Minimal spatial UI telemetry micro-readout below lower optical ring
-            string themeLabel = (_settings.Theme ?? "frost").ToUpperInvariant();
-            string modeLabel = active ? "LIVE" : (_isPaused ? "PAUSED" : "READY");
-            int hz = _pacer != null ? _pacer.MonitorRefreshHz : 60;
-            string meta = string.Format("{0}   ·   {1} HZ   ·   {2}", themeLabel, hz, modeLabel);
-            Rectangle metaR = new Rectangle((int)(cx - 140), (int)(cy + orbitR2 + 16), 280, 16);
-            if (metaR.Bottom < _dockRect.Top - 58)
-            {
-                DrawTextFast(g, meta, _fontBadge, metaR, Color.FromArgb((int)(110 * _swEyeVisAmt), FrostPalette.TextSecondary), _sfCenter);
             }
         }
 
@@ -2797,13 +2823,9 @@ namespace FrostEyePlayer
                     {
                         using (Pen sep = new Pen(Color.FromArgb((int)(14 * alphaMul), 255, 255, 255), 1f))
                         {
-                            g.DrawLine(sep, r.X + 42, r.Y - 2, r.Right - 14, r.Y - 2);
+                            g.DrawLine(sep, r.X + 16, r.Y - 2, r.Right - 14, r.Y - 2);
                         }
                     }
-
-                    string idxText = (i + 1).ToString("00");
-                    DrawTextFast(g, idxText, _fontMono, new Rectangle(r.X + 16, r.Y, 22, r.Height),
-                        Color.FromArgb((int)(txtA * (hover ? 0.95f : 0.40f)), hover ? accent : FrostPalette.TextSecondary), _sfLeft);
 
                     string chip = "МИКС";
                     Color chipCol = gold;
@@ -2812,7 +2834,7 @@ namespace FrostEyePlayer
                     else if (card.Category == "playlist") { chip = "ПЛЕЙЛИСТ"; chipCol = accent; }
                     else if (card.Category == "saved") { chip = "ИЗБРАННОЕ"; chipCol = gold; }
 
-                    int textX = r.X + 42;
+                    int textX = r.X + 16;
                     int rightEdge = r.Right - ((saved || hover) ? 36 : 14);
                     int tagW = 66;
                     int titleW = Math.Max(40, rightEdge - textX - tagW - 4);
@@ -6921,7 +6943,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.4.1)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.4.2)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -6990,7 +7012,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.4.1";
+            const string currentVersion = "1.4.2";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
