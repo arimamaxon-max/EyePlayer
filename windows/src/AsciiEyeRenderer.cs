@@ -11,11 +11,12 @@ namespace FrostEyePlayer
     {
         private const int CellW = 6;
         private const int CellH = 6;
+        private const int SnowSize = 11;
         private const int RampCount = 32;
         private const int SnowGlyphOffset = 32;
         private const int SnowGlyphCount = 4;
         private const int TotalGlyphs = RampCount + SnowGlyphCount;
-        private const int SnowflakeCount = 44;
+        private const int SnowflakeCount = 54;
 
         private const int ThemeFrost = 0;
         private const int ThemeCrimson = 1;
@@ -496,15 +497,15 @@ namespace FrostEyePlayer
                         }
                         else if (rad < limbWobble)
                         {
-                            // Rich fibrous iris (Blue Eye / Crimson Eye / Silver Eye)
+                            // Rich yet velvety fibrous iris (softer rays, dreamy glow)
                             float t = (rad - pupWobble) / Math.Max(0.02f, limbWobble - pupWobble);
-                            float fibers = 0.55f
-                                + 0.25f * (float)Math.Sin(ang * 28.0f + t * 4.5f)
-                                + 0.15f * (float)Math.Sin(ang * 53.0f - t * 9.0f + 1.3f)
-                                + 0.10f * (float)Math.Cos(ang * 13.0f + _time * 0.45f);
-                            float collarette = (float)Math.Exp(-((t - 0.32f) * (t - 0.32f)) * 26.0f);
-                            float limbalRing = 1.0f - Clamp((t - 0.78f) / 0.22f, 0.0f, 1.0f) * 0.74f;
-                            float irisShade = Clamp((0.36f + fibers * 0.56f + collarette * 0.42f) * limbalRing * light * upperLidCast * lidShadow * glowBoost + grain, 0.06f, 1.25f);
+                            float fibers = 0.66f
+                                + 0.16f * (float)Math.Sin(ang * 28.0f + t * 4.5f)
+                                + 0.10f * (float)Math.Sin(ang * 53.0f - t * 9.0f + 1.3f)
+                                + 0.08f * (float)Math.Cos(ang * 13.0f + _time * 0.45f);
+                            float collarette = (float)Math.Exp(-((t - 0.34f) * (t - 0.34f)) * 18.0f);
+                            float limbalRing = 1.0f - Clamp((t - 0.76f) / 0.24f, 0.0f, 1.0f) * 0.68f;
+                            float irisShade = Clamp((0.34f + fibers * 0.50f + collarette * 0.28f) * limbalRing * light * upperLidCast * lidShadow * glowBoost + grain * 0.65f, 0.06f, 1.12f);
 
                             if (themeMode == ThemeCrimson)
                             {
@@ -559,16 +560,16 @@ namespace FrostEyePlayer
                             lum = Clamp(sclShade * 0.92f + reflection * 0.7f, 0.04f, 1.0f);
                         }
 
-                        // Smooth continuous halftone dot radius & soft sclera contrast (zero moire shimmer!)
-                        float dotLum = (float)Math.Pow(Clamp(lum, 0f, 1f), 0.74);
+                        // Velvet Gaussian-feathered halftone dot with calm, glare-free sclera contrast
+                        float dotLum = (float)Math.Pow(Clamp(lum, 0f, 1f), 0.88);
                         int glyphIdx = (int)(dotLum * (RampCount - 1) + 0.5f);
                         if (glyphIdx < 1 && lum > 0.025f) glyphIdx = 1;
                         if (glyphIdx >= RampCount) glyphIdx = RampCount - 1;
 
                         int fgArgb = (255 << 24)
-                            | (ClampByte((int)(rCol * 242f)) << 16)
-                            | (ClampByte((int)(gCol * 244f)) << 8)
-                            | ClampByte((int)(bCol * 252f));
+                            | (ClampByte((int)(rCol * 214f)) << 16)
+                            | (ClampByte((int)(gCol * 218f)) << 8)
+                            | ClampByte((int)(bCol * 228f));
 
                         BlitGlyph(glyphIdx, gx * CellW, pyStart, fgArgb);
                     }
@@ -597,10 +598,10 @@ namespace FrostEyePlayer
                             float skinWave = 0.5f + 0.5f * (float)Math.Sin(ex * 7.5f + ey * 9.0f + _time * 0.35f);
                             float skinLum = Clamp((env * (0.28f + skinWave * 0.14f) + rimHighlight * env) * creaseShadow * closedSeam + (hash - 0.5f) * 0.06f, 0.0f, 0.72f);
 
-                            if (skinLum > 0.045f)
+                            if (skinLum > 0.040f)
                             {
-                                float softSkin = (float)Math.Pow(Clamp(skinLum, 0f, 1f), 0.85);
-                                int glyphIdx = (int)(softSkin * (RampCount - 1) * 0.78f + 0.5f);
+                                float softSkin = (float)Math.Pow(Clamp(skinLum, 0f, 1f), 0.92);
+                                int glyphIdx = (int)(softSkin * (RampCount - 1) * 0.72f + 0.5f);
                                 if (glyphIdx < 1) glyphIdx = 1;
                                 if (glyphIdx >= RampCount) glyphIdx = RampCount - 1;
 
@@ -609,9 +610,9 @@ namespace FrostEyePlayer
                                 float tintB = themeMode == ThemeCrimson ? 0.78f : (themeMode == ThemeFrost ? 0.96f : 0.91f);
 
                                 int fgArgb = (255 << 24)
-                                    | (ClampByte((int)(skinLum * 195f * tintR)) << 16)
-                                    | (ClampByte((int)(skinLum * 195f * tintG)) << 8)
-                                    | ClampByte((int)(skinLum * 195f * tintB));
+                                    | (ClampByte((int)(skinLum * 172f * tintR)) << 16)
+                                    | (ClampByte((int)(skinLum * 172f * tintG)) << 8)
+                                    | ClampByte((int)(skinLum * 172f * tintB));
 
                                 BlitGlyph(glyphIdx, gx * CellW, pyStart, fgArgb);
                             }
@@ -736,31 +737,63 @@ namespace FrostEyePlayer
         {
             for (int i = 0; i < SnowflakeCount; i++)
             {
-                int px = (int)(_snowflakes[i].X * (_bufWidth - CellW));
-                int py = (int)(_snowflakes[i].Y * (_bufHeight - CellH));
-                float tw = 0.65f + 0.35f * (float)Math.Sin(_time * 2.2f + _snowflakes[i].Phase);
-                int v = ClampByte((int)(_snowflakes[i].Alpha * tw * 175.0f));
+                int px = (int)(_snowflakes[i].X * (_bufWidth - SnowSize));
+                int py = (int)(_snowflakes[i].Y * (_bufHeight - SnowSize));
+                float tw = 0.58f + 0.42f * (float)Math.Sin(_time * 1.85f + _snowflakes[i].Phase);
+                int v = ClampByte((int)(_snowflakes[i].Alpha * tw * 165.0f));
                 int r, g, b;
                 if (themeMode == ThemeCrimson)
                 {
-                    r = ClampByte(v + 24);
-                    g = ClampByte(v - 18);
-                    b = ClampByte(v - 12);
+                    r = ClampByte(v + 28);
+                    g = ClampByte(v - 14);
+                    b = ClampByte(v - 8);
                 }
                 else if (themeMode == ThemeObsidian)
                 {
-                    r = ClampByte(v);
-                    g = ClampByte(v + 4);
-                    b = ClampByte(v + 10);
+                    r = ClampByte(v + 6);
+                    g = ClampByte(v + 8);
+                    b = ClampByte(v + 14);
                 }
                 else
                 {
-                    r = ClampByte(v - 14);
-                    g = ClampByte(v + 8);
-                    b = ClampByte(v + 28);
+                    r = ClampByte(v - 6);
+                    g = ClampByte(v + 12);
+                    b = ClampByte(v + 32);
                 }
                 int argb = (255 << 24) | (r << 16) | (g << 8) | b;
-                BlitGlyph(_snowflakes[i].GlyphIdx, px, py, argb);
+                BlitSnowflake(_snowflakes[i].GlyphIdx, px, py, argb);
+            }
+        }
+
+        private void BlitSnowflake(int glyphIdx, int dstX, int dstY, int fgArgb)
+        {
+            if (glyphIdx < SnowGlyphOffset || glyphIdx >= TotalGlyphs) return;
+            if (dstX < 0 || dstY < 0 || dstX + SnowSize > _bufWidth || dstY + SnowSize > _bufHeight) return;
+
+            byte[] mask = _glyphAtlas[glyphIdx];
+            int fgR = (fgArgb >> 16) & 0xFF;
+            int fgG = (fgArgb >> 8) & 0xFF;
+            int fgB = fgArgb & 0xFF;
+
+            for (int row = 0; row < SnowSize; row++)
+            {
+                int bufRowOffset = (dstY + row) * _bufWidth + dstX;
+                int maskRowOffset = row * SnowSize;
+                for (int col = 0; col < SnowSize; col++)
+                {
+                    byte alpha = mask[maskRowOffset + col];
+                    if (alpha < 5) continue;
+
+                    int bg = _pixelBuffer[bufRowOffset + col];
+                    int bgR = (bg >> 16) & 0xFF;
+                    int bgG = (bg >> 8) & 0xFF;
+                    int bgB = bg & 0xFF;
+                    // Gentle additive-like frosted glow blend
+                    int outR = ClampByte(bgR + ((fgR * alpha) >> 8));
+                    int outG = ClampByte(bgG + ((fgG * alpha) >> 8));
+                    int outB = ClampByte(bgB + ((fgB * alpha) >> 8));
+                    _pixelBuffer[bufRowOffset + col] = (255 << 24) | (outR << 16) | (outG << 8) | outB;
+                }
             }
         }
 
@@ -807,12 +840,11 @@ namespace FrostEyePlayer
 
         private static byte[][] BuildGlyphAtlas()
         {
-            // 32-level silky-smooth anti-aliased OLED halftone dot matrix (6x6 square cells).
-            // Eliminates harsh letter noise, pixelation, and moire shimmer on large monitors.
+            // 32-level velvety Gaussian-feathered dot matrix (6x6 square cells).
+            // Soft outer halo lets dots melt smoothly into each other with zero harsh edges!
             byte[][] atlas = new byte[TotalGlyphs][];
             float cx = (CellW - 1) * 0.5f;
             float cy = (CellH - 1) * 0.5f;
-            float maxRad = CellW * 0.455f; // ~2.73px leaves soft velvet breathing space between dots
 
             for (int i = 0; i < RampCount; i++)
             {
@@ -820,45 +852,63 @@ namespace FrostEyePlayer
                 if (i > 0)
                 {
                     float t = i / (float)(RampCount - 1);
-                    float rad = 0.55f + (maxRad - 0.55f) * t;
-                    // Gentle opacity ramp keeps dim orbital dots whisper-soft
-                    float opacity = 0.34f + 0.66f * (float)Math.Pow(t, 0.70);
+                    // Gaussian sigma grows gently with luminance for soft, glowing frosted glass look
+                    float sigma = 0.82f + 1.26f * (float)Math.Pow(t, 0.78);
+                    float invTwoSig2 = 1.0f / (2.0f * sigma * sigma);
+                    float opacity = 0.24f + 0.62f * (float)Math.Pow(t, 0.76);
                     for (int y = 0; y < CellH; y++)
                     {
                         float dy = y - cy;
                         for (int x = 0; x < CellW; x++)
                         {
                             float dx = x - cx;
-                            float dist = (float)Math.Sqrt(dx * dx + dy * dy);
-                            // Soft 1.3px anti-aliased feather edge
-                            float cov = Clamp((rad - dist + 0.72f) / 1.15f, 0f, 1f);
-                            // Smoothstep edge falloff for velvety look
-                            cov = cov * cov * (3f - 2f * cov);
-                            mask[y * CellW + x] = (byte)ClampByte((int)Math.Round(cov * opacity * 255f));
+                            float d2 = dx * dx + dy * dy;
+                            float gauss = (float)Math.Exp(-d2 * invTwoSig2);
+                            // Soft edge taper prevents square clipping against cell border
+                            float edge = Clamp(1.0f - (float)Math.Sqrt(d2) / (CellW * 0.52f), 0f, 1f);
+                            edge = edge * edge * (3f - 2f * edge);
+                            float a = Clamp(gauss * (0.45f + 0.55f * edge) * opacity, 0f, 1f);
+                            mask[y * CellW + x] = (byte)ClampByte((int)Math.Round(a * 255f));
                         }
                     }
                 }
                 atlas[i] = mask;
             }
 
-            // 4 soft drifting micro-bokeh dots replacing jagged ASCII snowflake glyphs
-            float[] snowRads = new float[] { 0.85f, 1.15f, 1.45f, 1.85f };
-            float[] snowOps = new float[] { 0.45f, 0.58f, 0.72f, 0.86f };
+            // 4 delicate soft-focus frosted snowflakes (11x11 feathered 6-point crystal + bokeh halo)
+            float scx = (SnowSize - 1) * 0.5f;
+            float scy = (SnowSize - 1) * 0.5f;
+            float[] snowScale = new float[] { 0.58f, 0.74f, 0.90f, 1.04f };
+            float[] snowOp = new float[] { 0.42f, 0.54f, 0.66f, 0.78f };
             for (int s = 0; s < SnowGlyphCount; s++)
             {
-                byte[] mask = new byte[CellW * CellH];
-                float rad = snowRads[s];
-                float op = snowOps[s];
-                for (int y = 0; y < CellH; y++)
+                byte[] mask = new byte[SnowSize * SnowSize];
+                float scale = snowScale[s];
+                float op = snowOp[s];
+                float armLen = 3.8f * scale;
+                float haloSigma = 2.15f * scale;
+                float invHalo2 = 1.0f / (2.0f * haloSigma * haloSigma);
+
+                for (int y = 0; y < SnowSize; y++)
                 {
-                    float dy = y - cy;
-                    for (int x = 0; x < CellW; x++)
+                    float dy = y - scy;
+                    for (int x = 0; x < SnowSize; x++)
                     {
-                        float dx = x - cx;
-                        float dist = (float)Math.Sqrt(dx * dx + dy * dy);
-                        float cov = Clamp((rad - dist + 0.85f) / 1.25f, 0f, 1f);
-                        cov = cov * cov * (3f - 2f * cov);
-                        mask[y * CellW + x] = (byte)ClampByte((int)Math.Round(cov * op * 255f));
+                        float dx = x - scx;
+                        float d2 = dx * dx + dy * dy;
+                        float dist = (float)Math.Sqrt(d2);
+                        // Soft Gaussian bokeh pillow
+                        float halo = (float)Math.Exp(-d2 * invHalo2) * 0.42f;
+                        // Whisper-soft 6-point star arms (feathered, never jagged!)
+                        float ang = (float)Math.Atan2(dy, dx);
+                        float spoke = Math.Abs((float)Math.Cos(3.0 * ang));
+                        spoke = spoke * spoke * spoke * spoke;
+                        float radialFade = Clamp(1.0f - dist / (armLen + 1.1f), 0f, 1f);
+                        radialFade = radialFade * radialFade;
+                        float core = (float)Math.Exp(-d2 / (1.35f * scale * scale + 0.35f)) * 0.65f;
+                        float crystal = (s == 0) ? 0f : (spoke * radialFade * 0.55f);
+                        float val = Clamp((halo + core + crystal) * op, 0f, 1f);
+                        mask[y * SnowSize + x] = (byte)ClampByte((int)Math.Round(val * 255f));
                     }
                 }
                 atlas[SnowGlyphOffset + s] = mask;
