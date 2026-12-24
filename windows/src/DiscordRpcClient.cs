@@ -27,7 +27,7 @@ namespace FrostEyePlayer
 
         private string _lastSentKey = string.Empty;
         private DateTime _lastSentUtc = DateTime.MinValue;
-        private bool _pendingSend = false;
+        private int _pendingSend = 0;
 
         private TrackItem _curTrack;
         private bool _curPlaying = false;
@@ -129,11 +129,8 @@ namespace FrostEyePlayer
         private void TriggerSend()
         {
             if (_disposed) return;
-            lock (_pipeSync)
-            {
-                if (_pendingSend) return;
-                _pendingSend = true;
-            }
+            // Lock-free guard so the UI thread NEVER waits on _pipeSync while connecting to Discord IPC!
+            if (Interlocked.CompareExchange(ref _pendingSend, 1, 0) != 0) return;
 
             Task.Run(delegate
             {
@@ -143,7 +140,7 @@ namespace FrostEyePlayer
                 }
                 finally
                 {
-                    lock (_pipeSync) { _pendingSend = false; }
+                    Interlocked.Exchange(ref _pendingSend, 0);
                 }
             });
         }
@@ -192,7 +189,7 @@ namespace FrostEyePlayer
                     {
                         Dictionary<string, object> assets = new Dictionary<string, object>();
                         assets["large_image"] = "https://i.ytimg.com/vi/" + _curTrack.VideoId + "/mqdefault.jpg";
-                        assets["large_text"] = "Eye Player";
+                        assets["large_text"] = "EyePlayer";
                         activity["assets"] = assets;
                     }
 
@@ -254,7 +251,7 @@ namespace FrostEyePlayer
                 try
                 {
                     pipe = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut);
-                    pipe.Connect(350);
+                    pipe.Connect(80);
                     if (!pipe.IsConnected)
                     {
                         pipe.Dispose();
