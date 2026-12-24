@@ -777,7 +777,7 @@ namespace FrostEyePlayer
         {
             base.OnShown(e);
             _normalBounds = Bounds;
-            if (_settings.AnimationMode == "off" || _startMinimized)
+            if (_settings.AnimationMode == "off" || _startMinimized || !_settings.ShowStartupIntro)
             {
                 _startupElapsed = 2.0f;
                 _startupFade = 1.0f;
@@ -1591,7 +1591,7 @@ namespace FrostEyePlayer
                     DrawSettingsOverlay(g, theme, accent);
                 }
 
-                if (_startupElapsed < 1.56f && !_startMinimized && _settings.AnimationMode != "off")
+                if (_startupElapsed < 1.56f && !_startMinimized && _settings.AnimationMode != "off" && _settings.ShowStartupIntro)
                 {
                     DrawStartupIntroOverlay(g, accent);
                 }
@@ -3156,7 +3156,8 @@ namespace FrostEyePlayer
             int cx = _stageRect.X + _stageRect.Width / 2;
             int ty = _dockRect.Top - 42;
             if (_fxPopoverOpen || _sleepPopoverOpen) ty -= 64;
-            Rectangle tr = new Rectangle(cx - tw / 2, ty, tw, 30);
+            int slideY = (int)Math.Round((1.0f - _toastAlpha) * 14.0f);
+            Rectangle tr = new Rectangle(cx - tw / 2, ty + slideY, tw, 30);
             int a = (int)(225 * _toastAlpha);
             using (GraphicsPath tp = FrostPaintHelper.CreateRoundedPath(tr, 15))
             using (SolidBrush tb = new SolidBrush(FrostPalette.GlassCardBg(theme, a)))
@@ -5685,7 +5686,29 @@ namespace FrostEyePlayer
             _retryPlayback = retry;
             _recovering = false;
             _bufferEpoch++;
-            if (_queueIndex != index) _pendingResumeSeek = -1;
+            // Save previous long-track position before switching
+            TrackItem prevCur = GetCurrentTrack();
+            if (prevCur != null && !string.IsNullOrEmpty(prevCur.VideoId) && _seekDur >= 600.0 && _queueIndex != index)
+            {
+                SaveLongTrackPosition(prevCur.VideoId, _seekPos, _seekDur);
+            }
+
+            if (_queueIndex != index)
+            {
+                _pendingResumeSeek = -1;
+                TrackItem upcoming = _queue[index];
+                if (upcoming != null && upcoming.DurationSeconds >= 600 && !string.IsNullOrEmpty(upcoming.VideoId) &&
+                    _settings.LongTrackPositions != null)
+                {
+                    double savedLong;
+                    if (_settings.LongTrackPositions.TryGetValue(upcoming.VideoId, out savedLong) &&
+                        savedLong >= 15.0 && savedLong < upcoming.DurationSeconds - 30.0)
+                    {
+                        _pendingResumeSeek = savedLong;
+                        ShowToast("Продолжаем с " + YouTubeService.FormatSeconds((int)savedLong), false);
+                    }
+                }
+            }
             _queueIndex = index;
             TrackItem track = _queue[index];
             ApplyAutoEqForTrack(track);
@@ -5839,6 +5862,23 @@ namespace FrostEyePlayer
             }
         }
 
+        private void SaveLongTrackPosition(string videoId, double posSec, double durSec)
+        {
+            if (string.IsNullOrEmpty(videoId) || durSec < 600.0) return;
+            if (_settings.LongTrackPositions == null)
+            {
+                _settings.LongTrackPositions = new Dictionary<string, double>(StringComparer.Ordinal);
+            }
+            if (posSec >= 15.0 && posSec < durSec - 30.0)
+            {
+                _settings.LongTrackPositions[videoId] = posSec;
+            }
+            else
+            {
+                _settings.LongTrackPositions.Remove(videoId);
+            }
+        }
+
         private void SaveSessionSnapshot()
         {
             _settings.LastQueue.Clear();
@@ -5848,6 +5888,11 @@ namespace FrostEyePlayer
             _settings.LastPositionSeconds = _seekPos;
             _settings.LastIsInfiniteMix = _isInfiniteMix;
             _settings.LastMixPlaylistId = _activeMixPlaylistId ?? string.Empty;
+            TrackItem cur = GetCurrentTrack();
+            if (cur != null && !string.IsNullOrEmpty(cur.VideoId) && _seekDur >= 600.0)
+            {
+                SaveLongTrackPosition(cur.VideoId, _seekPos, _seekDur);
+            }
             ScheduleSaveSettings();
         }
 
@@ -6257,6 +6302,9 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.2.0)");
+            updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
+
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
             showItem.Click += delegate { RestoreFromTray(); };
 
@@ -6269,6 +6317,7 @@ namespace FrostEyePlayer
             _trayMenu.Items.Add(nextItem);
             _trayMenu.Items.Add(miniItem);
             _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add(updateItem);
             _trayMenu.Items.Add(showItem);
             _trayMenu.Items.Add(exitItem);
 
@@ -6317,6 +6366,45 @@ namespace FrostEyePlayer
             if (_trayNowPlaying != null)
             {
                 _trayNowPlaying.Text = track == null ? "Ничего не играет" : track.Title;
+            }
+        }
+
+        private async System.Threading.Tasks.Task CheckForUpdatesAsync()
+        {
+            const string currentVersion = "1.2.0";
+            try
+            {
+                using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
+                {
+                    http.Timeout = TimeSpan.FromSeconds(8);
+                    http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "EyePlayer/" + currentVersion);
+                    http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/vnd.github+json");
+                    string json = await http.GetStringAsync("https://api.github.com/repos/arimamaxon-max/EyePlayer/releases/latest");
+                    System.Web.Script.Serialization.JavaScriptSerializer ser = SettingsStore.CreateSerializer();
+                    Dictionary<string, object> obj = ser.DeserializeObject(json) as Dictionary<string, object>;
+                    string tag = (obj != null && obj.ContainsKey("tag_name")) ? Convert.ToString(obj["tag_name"]).Trim() : string.Empty;
+                    string url = (obj != null && obj.ContainsKey("html_url")) ? Convert.ToString(obj["html_url"]).Trim() : "https://github.com/arimamaxon-max/EyePlayer/releases/latest";
+                    if (string.IsNullOrEmpty(tag))
+                    {
+                        ShowToast("Не удалось проверить обновления", true);
+                        return;
+                    }
+                    Version remoteVer, localVer;
+                    string cleanTag = tag.TrimStart('v', 'V');
+                    if (Version.TryParse(cleanTag, out remoteVer) && Version.TryParse(currentVersion, out localVer) && remoteVer > localVer)
+                    {
+                        ShowToast("Доступна версия " + tag + " — открываю GitHub", false);
+                        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+                    }
+                    else
+                    {
+                        ShowToast("У тебя последняя версия (v" + currentVersion + ")", false);
+                    }
+                }
+            }
+            catch
+            {
+                ShowToast("Не удалось проверить обновления", true);
             }
         }
 

@@ -261,6 +261,8 @@ namespace FrostEyePlayer
         public List<string> SyncedYouTubeLikeIds { get; set; }
         public string FavoritesPlaylistId { get; set; }
         public int FavoritesSyncVersion { get; set; }
+        public bool ShowStartupIntro { get; set; }
+        public Dictionary<string, double> LongTrackPositions { get; set; }
 
         public AppSettings()
         {
@@ -305,6 +307,8 @@ namespace FrostEyePlayer
             SyncedYouTubeLikeIds = new List<string>();
             FavoritesPlaylistId = string.Empty;
             FavoritesSyncVersion = 0;
+            ShowStartupIntro = true;
+            LongTrackPositions = new Dictionary<string, double>(StringComparer.Ordinal);
             EnsureDefaultHotkeys();
         }
 
@@ -347,6 +351,12 @@ namespace FrostEyePlayer
             if (SavedTracks == null) SavedTracks = new List<TrackItem>();
             if (SyncedYouTubeLikeIds == null) SyncedYouTubeLikeIds = new List<string>();
             if (FavoritesPlaylistId == null) FavoritesPlaylistId = string.Empty;
+            if (LongTrackPositions == null) LongTrackPositions = new Dictionary<string, double>(StringComparer.Ordinal);
+            if (LongTrackPositions.Count > 40)
+            {
+                List<string> keys = new List<string>(LongTrackPositions.Keys);
+                for (int i = 0; i < keys.Count - 40; i++) LongTrackPositions.Remove(keys[i]);
+            }
             if (LastQuery == null) LastQuery = string.Empty;
 
             if (AudioPreset != "normal" && AudioPreset != "bass" && AudioPreset != "slowed" && AudioPreset != "nightcore")

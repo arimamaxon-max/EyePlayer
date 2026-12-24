@@ -89,6 +89,18 @@ class AudioDiskCache(context: Context) {
         return cacheDir.listFiles()?.count { it.isFile && !it.name.endsWith(".part") && it.length() > MIN_VALID_BYTES } ?: 0
     }
 
+    fun getCachedVideoIds(): Set<String> {
+        val files = cacheDir.listFiles() ?: return emptySet()
+        val out = HashSet<String>()
+        for (f in files) {
+            if (!f.isFile || f.name.endsWith(".part") || f.length() < MIN_VALID_BYTES) continue
+            val dot = f.name.indexOf('.')
+            val raw = if (dot > 0) f.name.substring(0, dot) else f.name
+            if (raw.isNotEmpty()) out.add(raw)
+        }
+        return out
+    }
+
     fun clearAll() {
         cancelActivePrefetch()
         cacheDir.listFiles()?.forEach { f ->

@@ -113,10 +113,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -179,15 +183,17 @@ fun FrostEyeApp(vm: FrostViewModel) {
     var showLoginDialog by remember { mutableStateOf(false) }
     var showPcSyncDialog by remember { mutableStateOf(false) }
     var eyeOnlyMode by remember { mutableStateOf(false) }
-    var showSplash by remember { mutableStateOf(true) }
+    var showSplash by remember { mutableStateOf(state.settings.showStartupIntro) }
     var newPlaylistTrack by remember { mutableStateOf<TrackItem?>(null) }
     var showNewPlaylistDialog by remember { mutableStateOf(false) }
     var deletePlaylistTarget by remember { mutableStateOf<LocalPlaylist?>(null) }
     var menuTrackPair by remember { mutableStateOf<Pair<Int, TrackItem>?>(null) }
 
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(1380L)
-        showSplash = false
+        if (showSplash) {
+            kotlinx.coroutines.delay(1380L)
+            showSplash = false
+        }
     }
 
     BackHandler(enabled = eyeOnlyMode) { eyeOnlyMode = false }
@@ -319,6 +325,7 @@ fun FrostEyeApp(vm: FrostViewModel) {
                             onShuffle = { vm.shuffleQueue() },
                             onClear = { vm.clearQueue() },
                             onTrackClick = { idx -> vm.playQueueIndex(idx) },
+                            onRemove = { idx -> vm.removeTrackFromQueue(idx) },
                             onTrackMenu = { idx, t -> menuTrackPair = idx to t }
                         )
 
@@ -580,6 +587,7 @@ fun FrostEyeApp(vm: FrostViewModel) {
     }
 
     if (showSettingsSheet) {
+        val uriHandler = LocalUriHandler.current
         SettingsBottomSheet(
             state = state,
             palette = palette,
@@ -590,8 +598,14 @@ fun FrostEyeApp(vm: FrostViewModel) {
             onTheme = { vm.setTheme(it) },
             onEyeMode = { vm.setEyeMode(it) },
             onVisualizerToggle = { vm.setEyeVisualizer(it) },
+            onStartupIntroToggle = { vm.setShowStartupIntro(it) },
             onHeadphonesPauseToggle = { vm.setAutoPauseHeadphones(it) },
             onClearCache = { vm.clearAudioCache() },
+            onCheckUpdate = {
+                vm.checkForUpdates { url, _ ->
+                    try { uriHandler.openUri(url) } catch (_: Exception) { }
+                }
+            },
             onDismiss = { showSettingsSheet = false }
         )
     }
@@ -1021,33 +1035,36 @@ private fun PlayerEyeStage(
                                 modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.13f; scaleY = 1.13f }.then(filter))
                         }
                     } else {
-                        val cover = state.currentCover
                         val coverScale by animateFloatAsState(
                             targetValue = if (state.isPlaying) 1.0f else 0.92f,
                             animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
                             label = "coverScale"
                         )
-                        if (cover != null) Image(
-                            bitmap = cover,
-                            contentDescription = "Обложка",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .padding(18.dp)
-                                .heightIn(max = 360.dp)
-                                .aspectRatio(1f)
-                                .graphicsLayer {
-                                    scaleX = coverScale
-                                    scaleY = coverScale
-                                }
-                                .shadow(
-                                    elevation = if (state.isPlaying) 24.dp else 8.dp,
-                                    shape = RoundedCornerShape(26.dp),
-                                    ambientColor = palette.accent.copy(alpha = 0.45f),
-                                    spotColor = palette.accent.copy(alpha = 0.55f)
+                        Crossfade(targetState = state.currentCover, animationSpec = tween(280), label = "coverCrossfade") { cover ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                if (cover != null) Image(
+                                    bitmap = cover,
+                                    contentDescription = "Обложка",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .padding(18.dp)
+                                        .heightIn(max = 360.dp)
+                                        .aspectRatio(1f)
+                                        .graphicsLayer {
+                                            scaleX = coverScale
+                                            scaleY = coverScale
+                                        }
+                                        .shadow(
+                                            elevation = if (state.isPlaying) 24.dp else 8.dp,
+                                            shape = RoundedCornerShape(26.dp),
+                                            ambientColor = palette.accent.copy(alpha = 0.45f),
+                                            spotColor = palette.accent.copy(alpha = 0.55f)
+                                        )
+                                        .clip(RoundedCornerShape(26.dp))
                                 )
-                                .clip(RoundedCornerShape(26.dp))
-                        )
-                        else Text("Нет обложки", color = palette.textSecondary)
+                                else Text("Нет обложки", color = palette.textSecondary)
+                            }
+                        }
                     }
                 }
             }
@@ -1387,6 +1404,7 @@ private fun MixesAndSearchStage(
                     TrackRowItem(
                         idx, t, isCur, state.isPlaying && isCur, palette,
                         modifier = Modifier.animateItem(),
+                        isCached = isTrackCached(t, state.cachedVideoIds),
                         onClick = { onTrackClick(idx) },
                         onMenu = { onTrackMenu(idx, t) }
                     )
@@ -1411,6 +1429,51 @@ private fun MixesAndSearchStage(
     }
 }
 
+private fun isTrackCached(track: TrackItem, cachedIds: Set<String>): Boolean {
+    if (track.videoId.isEmpty() || cachedIds.isEmpty()) return false
+    val key = track.videoId.trim().replace(Regex("[^A-Za-z0-9_-]"), "_")
+    return key in cachedIds
+}
+
+@Composable
+private fun CompactFilterPill(
+    value: String,
+    placeholder: String,
+    palette: FrostPalette,
+    onValueChange: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp)
+            .height(36.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(palette.searchBg)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(7.dp))
+        Box(modifier = Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(placeholder, color = palette.textSecondary, fontSize = 12.sp)
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(color = palette.textPrimary, fontSize = 12.sp),
+                cursorBrush = SolidColor(palette.accent),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (value.isNotEmpty()) {
+            IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(22.dp)) {
+                Icon(Icons.Default.Close, contentDescription = "Очистить", tint = palette.textSecondary, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueueStage(
     state: FrostUiState,
@@ -1418,12 +1481,21 @@ private fun QueueStage(
     onShuffle: () -> Unit,
     onClear: () -> Unit,
     onTrackClick: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
     onTrackMenu: (Int, TrackItem) -> Unit
 ) {
     val listState = rememberLazyListState()
+    var filterQuery by remember { mutableStateOf("") }
     val totalSec = remember(state.queue) { state.queue.sumOf { it.durationSeconds } }
+    val filtered = remember(state.queue, filterQuery) {
+        val q = filterQuery.trim().lowercase()
+        if (q.isEmpty()) state.queue.mapIndexed { idx, t -> idx to t }
+        else state.queue.mapIndexedNotNull { idx, t ->
+            if (t.displayTitle.lowercase().contains(q) || t.displayArtist.lowercase().contains(q)) idx to t else null
+        }
+    }
     LaunchedEffect(Unit) {
-        if (state.queueIndex > 3 && state.queueIndex < state.queue.size) {
+        if (filterQuery.isEmpty() && state.queueIndex > 3 && state.queueIndex < state.queue.size) {
             listState.scrollToItem((state.queueIndex - 2).coerceAtLeast(0))
         }
     }
@@ -1447,23 +1519,58 @@ private fun QueueStage(
                 }
             }
         }
+        if (state.queue.size >= 8) {
+            CompactFilterPill(filterQuery, "Фильтр по очереди...", palette) { filterQuery = it }
+        }
         if (state.queue.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Очередь пуста — выбери джем или трек", color = palette.textSecondary, textAlign = TextAlign.Center)
             }
+        } else if (filtered.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("По фильтру ничего не найдено", color = palette.textSecondary, fontSize = 13.sp)
+            }
         } else {
             LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 84.dp)) {
                 itemsIndexed(
-                    items = state.queue,
-                    key = { idx, t -> "${t.uniqueKey()}_q$idx" }
-                ) { idx, t ->
-                    val isCur = idx == state.queueIndex
-                    TrackRowItem(
-                        idx, t, isCur, state.isPlaying && isCur, palette,
-                        modifier = Modifier.animateItem(),
-                        onClick = { onTrackClick(idx) },
-                        onMenu = { onTrackMenu(idx, t) }
+                    items = filtered,
+                    key = { _, pair -> "${pair.second.uniqueKey()}_q${pair.first}" }
+                ) { _, (origIdx, t) ->
+                    val isCur = origIdx == state.queueIndex
+                    val isCached = isTrackCached(t, state.cachedVideoIds)
+                    val dismissState = rememberSwipeToDismissBoxState(
+                        confirmValueChange = { value ->
+                            if (value == SwipeToDismissBoxValue.EndToStart) {
+                                onRemove(origIdx)
+                                true
+                            } else false
+                        }
                     )
+                    SwipeToDismissBox(
+                        state = dismissState,
+                        enableDismissFromStartToEnd = false,
+                        modifier = Modifier.animateItem(),
+                        backgroundContent = {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(vertical = 2.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0x55F87171))
+                                    .padding(end = 18.dp),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    ) {
+                        TrackRowItem(
+                            origIdx, t, isCur, state.isPlaying && isCur, palette,
+                            isCached = isCached,
+                            onClick = { onTrackClick(origIdx) },
+                            onMenu = { onTrackMenu(origIdx, t) }
+                        )
+                    }
                 }
             }
         }
@@ -1497,6 +1604,17 @@ private fun LibraryStage(
                 }
             }
             val list = pl?.tracks ?: emptyList()
+            var plFilter by remember(openPlaylistId) { mutableStateOf("") }
+            val filteredList = remember(list, plFilter) {
+                val q = plFilter.trim().lowercase()
+                if (q.isEmpty()) list.mapIndexed { idx, t -> idx to t }
+                else list.mapIndexedNotNull { idx, t ->
+                    if (t.displayTitle.lowercase().contains(q) || t.displayArtist.lowercase().contains(q)) idx to t else null
+                }
+            }
+            if (list.size >= 8) {
+                CompactFilterPill(plFilter, "Фильтр по плейлисту...", palette) { plFilter = it }
+            }
             if (list.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Плейлист пока пуст. Добавляй треки через меню «⋮».", color = palette.textSecondary, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
@@ -1504,15 +1622,16 @@ private fun LibraryStage(
             } else {
                 LazyColumn(contentPadding = PaddingValues(bottom = 84.dp)) {
                     itemsIndexed(
-                        items = list,
-                        key = { idx, t -> "${t.uniqueKey()}_pl$idx" }
-                    ) { idx, t ->
+                        items = filteredList,
+                        key = { _, pair -> "${pair.second.uniqueKey()}_pl${pair.first}" }
+                    ) { _, (origIdx, t) ->
                         val isCur = t.uniqueKey() == state.currentTrack?.uniqueKey()
                         TrackRowItem(
-                            idx, t, isCur, state.isPlaying && isCur, palette,
+                            origIdx, t, isCur, state.isPlaying && isCur, palette,
                             modifier = Modifier.animateItem(),
-                            onClick = { onPlayTracks(list, idx) },
-                            onMenu = { onTrackMenu(idx, t) }
+                            isCached = isTrackCached(t, state.cachedVideoIds),
+                            onClick = { onPlayTracks(list, origIdx) },
+                            onMenu = { onTrackMenu(origIdx, t) }
                         )
                     }
                 }
@@ -1592,6 +1711,7 @@ private fun LibraryStage(
                             TrackRowItem(
                                 idx, t, isCur, state.isPlaying && isCur, palette,
                                 modifier = Modifier.animateItem(),
+                                isCached = isTrackCached(t, state.cachedVideoIds),
                                 onClick = { onPlayTracks(favs, idx) },
                                 onMenu = { onTrackMenu(idx, t) }
                             )
@@ -1615,6 +1735,7 @@ private fun LibraryStage(
                             TrackRowItem(
                                 idx, t, isCur, state.isPlaying && isCur, palette,
                                 modifier = Modifier.animateItem(),
+                                isCached = isTrackCached(t, state.cachedVideoIds),
                                 onClick = { onPlayTracks(hist, idx) },
                                 onMenu = { onTrackMenu(idx, t) }
                             )
@@ -1695,6 +1816,7 @@ private fun TrackRowItem(
     isPlayingNow: Boolean,
     palette: FrostPalette,
     modifier: Modifier = Modifier,
+    isCached: Boolean = false,
     onClick: () -> Unit,
     onMenu: () -> Unit
 ) {
@@ -1737,6 +1859,14 @@ private fun TrackRowItem(
         }
         if (track.hasLocalSource()) {
             Icon(Icons.Default.Download, contentDescription = "Офлайн", tint = Color(0xFF6EE7B7), modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+        } else if (isCached) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF6EE7B7))
+            )
             Spacer(Modifier.width(6.dp))
         }
         if (track.durationText.isNotEmpty()) {
@@ -1916,13 +2046,21 @@ private fun LyricsBottomSheet(
                 .background(palette.bgTop)
         ) {
             state.currentCover?.let { bmp ->
+                val bgInf = rememberInfiniteTransition(label = "lyricsBgBreath")
+                val bgScale by bgInf.animateFloat(
+                    initialValue = 1.05f,
+                    targetValue = 1.15f,
+                    animationSpec = infiniteRepeatable(tween(7000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                    label = "lyricsBgScale"
+                )
                 Image(
                     bitmap = bmp,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .blur(38.dp)
+                        .graphicsLayer { scaleX = bgScale; scaleY = bgScale }
+                        .blur(40.dp)
                 )
             }
             Box(
@@ -2230,8 +2368,10 @@ private fun SettingsBottomSheet(
     onTheme: (String) -> Unit,
     onEyeMode: (String) -> Unit,
     onVisualizerToggle: (Boolean) -> Unit,
+    onStartupIntroToggle: (Boolean) -> Unit,
     onHeadphonesPauseToggle: (Boolean) -> Unit,
     onClearCache: () -> Unit,
+    onCheckUpdate: () -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = palette.bgBottom, contentColor = palette.textPrimary) {
@@ -2242,13 +2382,15 @@ private fun SettingsBottomSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             Text("Настройки", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
-            Text("Аккаунт YouTube", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            // 1. Аккаунт и синк
+            Text("АККАУНТ И СИНК", fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.1.sp, color = palette.accent)
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = when {
                     state.isAuthenticated && state.isSessionExpired -> "Сессия истекла — обнови вход или импортируй cookies.txt"
-                    state.isAuthenticated -> "Подключён (${state.cookieCount} cookies) — личные джемы активны"
+                    state.isAuthenticated -> "YouTube подключён (${state.cookieCount} cookies) · синк EyePlayer Favorites"
                     else -> "Гостевой режим · доступны поиск и публичные плейлисты"
                 },
                 color = if (state.isSessionExpired) palette.gold else palette.textSecondary,
@@ -2280,51 +2422,10 @@ private fun SettingsBottomSheet(
                 Text("Медиатека с ПК по Wi-Fi", fontSize = 12.sp)
             }
 
-            Spacer(Modifier.height(14.dp))
-            Text("Тема оформления", fontSize = 13.sp, color = palette.textSecondary)
+            Spacer(Modifier.height(16.dp))
+            // 2. Звук и кэш
+            Text("ЗВУК И КЭШ", fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.1.sp, color = palette.accent)
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("obsidian" to "Obsidian", "frost" to "Frost", "crimson" to "Crimson", "chameleon" to "Chameleon").forEach { (id, label) ->
-                    val active = state.settings.theme == id
-                    Box(
-                        modifier = Modifier
-                            .weight(if (id == "chameleon") 1.36f else 1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) palette.accent.copy(alpha = 0.22f) else palette.pillBg)
-                            .clickable { onTheme(id) }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text(label, color = if (active) palette.accent else palette.textPrimary, fontSize = 11.sp, maxLines = 1) }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-            Text("Анимация 3D-глаза", fontSize = 13.sp, color = palette.textSecondary)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("full" to "120 Hz", "eco" to "30 FPS", "off" to "Выкл").forEach { (id, label) ->
-                    val active = state.settings.eyeMode == id
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) palette.accent.copy(alpha = 0.22f) else palette.pillBg)
-                            .clickable { onEyeMode(id) }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text(label, color = if (active) palette.accent else palette.textPrimary, fontSize = 13.sp) }
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Волна-визуализатор вокруг глаза", fontSize = 14.sp)
-                Switch(
-                    checked = state.settings.eyeVisualizer,
-                    onCheckedChange = onVisualizerToggle,
-                    colors = SwitchDefaults.colors(checkedThumbColor = palette.accent, checkedTrackColor = palette.accent.copy(alpha = 0.35f))
-                )
-            }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Пауза при отключении наушников", fontSize = 14.sp)
                 Switch(
@@ -2333,7 +2434,6 @@ private fun SettingsBottomSheet(
                     colors = SwitchDefaults.colors(checkedThumbColor = palette.accent, checkedTrackColor = palette.accent.copy(alpha = 0.35f))
                 )
             }
-            Spacer(Modifier.height(10.dp))
             val cacheMb = String.format(java.util.Locale.US, "%.1f", state.cacheSizeBytes / (1024.0 * 1024.0))
             Row(
                 modifier = Modifier
@@ -2351,6 +2451,74 @@ private fun SettingsBottomSheet(
                 TextButton(onClick = onClearCache, enabled = state.cacheSizeBytes > 0L) {
                     Text("Очистить", color = if (state.cacheSizeBytes > 0L) Color(0xFFF87171) else palette.textSecondary.copy(alpha = 0.4f), fontSize = 12.sp)
                 }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            // 3. Внешний вид
+            Text("ВНЕШНИЙ ВИД", fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.1.sp, color = palette.accent)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("obsidian" to "Obsidian", "frost" to "Frost", "crimson" to "Crimson", "chameleon" to "Chameleon").forEach { (id, label) ->
+                    val active = state.settings.theme == id
+                    Box(
+                        modifier = Modifier
+                            .weight(if (id == "chameleon") 1.36f else 1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) palette.accent.copy(alpha = 0.22f) else palette.pillBg)
+                            .clickable { onTheme(id) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text(label, color = if (active) palette.accent else palette.textPrimary, fontSize = 11.sp, maxLines = 1) }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("full" to "120 Hz", "eco" to "30 FPS", "off" to "Выкл").forEach { (id, label) ->
+                    val active = state.settings.eyeMode == id
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) palette.accent.copy(alpha = 0.22f) else palette.pillBg)
+                            .clickable { onEyeMode(id) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text(label, color = if (active) palette.accent else palette.textPrimary, fontSize = 13.sp) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Волна-визуализатор вокруг глаза", fontSize = 14.sp)
+                Switch(
+                    checked = state.settings.eyeVisualizer,
+                    onCheckedChange = onVisualizerToggle,
+                    colors = SwitchDefaults.colors(checkedThumbColor = palette.accent, checkedTrackColor = palette.accent.copy(alpha = 0.35f))
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Анимированная заставка при запуске", fontSize = 14.sp)
+                Switch(
+                    checked = state.settings.showStartupIntro,
+                    onCheckedChange = onStartupIntroToggle,
+                    colors = SwitchDefaults.colors(checkedThumbColor = palette.accent, checkedTrackColor = palette.accent.copy(alpha = 0.35f))
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onCheckUpdate,
+                enabled = !state.checkingUpdate,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (state.checkingUpdate) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.accent)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    if (state.checkingUpdate) "Проверяем..." else "Проверить обновление (v${FrostViewModel.APP_VERSION})",
+                    color = palette.textPrimary,
+                    fontSize = 12.sp
+                )
             }
             Spacer(Modifier.height(22.dp))
         }

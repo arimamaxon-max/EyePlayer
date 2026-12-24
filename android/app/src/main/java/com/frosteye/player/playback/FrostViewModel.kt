@@ -92,7 +92,9 @@ data class FrostUiState(
     val searchSource: String = "all",
     val isSearching: Boolean = false,
     val cacheSizeBytes: Long = 0L,
-    val cacheFileCount: Int = 0
+    val cacheFileCount: Int = 0,
+    val cachedVideoIds: Set<String> = emptySet(),
+    val checkingUpdate: Boolean = false
 ) {
     val currentTrack: TrackItem?
         get() = queue.getOrNull(queueIndex)
@@ -816,12 +818,22 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
         val track = st.queue.getOrNull(index) ?: return
 
         val prevTrackId = st.currentTrack?.videoId.orEmpty()
+        val prevTrackDur = st.currentTrack?.durationSeconds ?: 0
         if (prevTrackId.isNotEmpty() && prevTrackId != track.videoId) {
             lastPlayedVideoId = prevTrackId
+            saveLongTrackPosition(prevTrackId, st.positionSec, prevTrackDur.toDouble())
         }
         diskCache.setPinnedTracks(track.videoId, lastPlayedVideoId)
 
-        if (index != st.queueIndex) pendingResumeSeekSec = -1.0
+        if (index != st.queueIndex) {
+            val savedLong = if (track.durationSeconds >= 600 && track.videoId.isNotEmpty()) {
+                st.settings.longTrackPositions[track.videoId] ?: 0.0
+            } else 0.0
+            pendingResumeSeekSec = if (savedLong >= 15.0 && savedLong < track.durationSeconds - 30.0) {
+                showToast("Продолжаем с ${YouTubeService.formatSeconds(savedLong.toInt())}", false)
+                savedLong
+            } else -1.0
+        }
         startWatch?.cancel()
         prefetchJob?.cancel()
         diskCache.cancelActivePrefetch()
@@ -1054,6 +1066,11 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun handleTrackEnded() {
         val st = _uiState.value
+        st.currentTrack?.let { cur ->
+            if (cur.videoId.isNotEmpty() && st.durationSec >= 600.0) {
+                saveLongTrackPosition(cur.videoId, 0.0, st.durationSec)
+            }
+        }
         if (st.sleepAfterTrack) {
             _uiState.update { it.copy(sleepAfterTrack = false, isPlaying = false) }
             showToast("Таймер сна: трек завершён", false)
@@ -1268,16 +1285,86 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val bytes = diskCache.getCacheSizeBytes()
             val count = diskCache.getCachedFileCount()
-            _uiState.update { it.copy(cacheSizeBytes = bytes, cacheFileCount = count) }
+            val ids = diskCache.getCachedVideoIds()
+            _uiState.update { it.copy(cacheSizeBytes = bytes, cacheFileCount = count, cachedVideoIds = ids) }
         }
     }
 
     fun clearAudioCache() {
         viewModelScope.launch(Dispatchers.IO) {
             diskCache.clearAll()
-            _uiState.update { it.copy(cacheSizeBytes = 0L, cacheFileCount = 0) }
+            _uiState.update { it.copy(cacheSizeBytes = 0L, cacheFileCount = 0, cachedVideoIds = emptySet()) }
             showToast("Аудио-кэш очищен", false)
         }
+    }
+
+    fun setShowStartupIntro(enabled: Boolean) = updateSettings { it.copy(showStartupIntro = enabled) }
+
+    private fun saveLongTrackPosition(videoId: String, posSec: Double, durSec: Double) {
+        if (videoId.isBlank() || durSec < 600.0) return
+        val curMap = _uiState.value.settings.longTrackPositions.toMutableMap()
+        if (posSec >= 15.0 && posSec < durSec - 30.0) {
+            curMap[videoId] = posSec
+        } else {
+            curMap.remove(videoId)
+        }
+        if (curMap != _uiState.value.settings.longTrackPositions) {
+            updateSettings { it.copy(longTrackPositions = curMap) }
+        }
+    }
+
+    fun checkForUpdates(onNewVersion: (url: String, tag: String) -> Unit) {
+        if (_uiState.value.checkingUpdate) return
+        _uiState.update { it.copy(checkingUpdate = true) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val http = OkHttpClient.Builder()
+                        .connectTimeout(6, TimeUnit.SECONDS)
+                        .readTimeout(8, TimeUnit.SECONDS)
+                        .callTimeout(10, TimeUnit.SECONDS)
+                        .build()
+                    val req = Request.Builder()
+                        .url("https://api.github.com/repos/arimamaxon-max/EyePlayer/releases/latest")
+                        .header("User-Agent", "EyePlayer/1.2.0")
+                        .header("Accept", "application/vnd.github+json")
+                        .build()
+                    http.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@withContext null
+                        val obj = JSONObject(resp.body?.string().orEmpty())
+                        val tag = obj.optString("tag_name", "").trim()
+                        val htmlUrl = obj.optString("html_url", "https://github.com/arimamaxon-max/EyePlayer/releases/latest").trim()
+                        if (tag.isNotEmpty()) tag to htmlUrl else null
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            _uiState.update { it.copy(checkingUpdate = false) }
+            if (result == null) {
+                showToast("Не удалось проверить обновления", true)
+                return@launch
+            }
+            val (tag, url) = result
+            val remote = tag.removePrefix("v").trim()
+            if (isVersionNewer(remote, APP_VERSION)) {
+                showToast("Доступна версия $tag!", false)
+                onNewVersion(url, tag)
+            } else {
+                showToast("У тебя последняя версия (v$APP_VERSION)", false)
+            }
+        }
+    }
+
+    private fun isVersionNewer(remote: String, local: String): Boolean {
+        val rp = remote.split(".").mapNotNull { it.filter { ch -> ch.isDigit() }.toIntOrNull() }
+        val lp = local.split(".").mapNotNull { it.filter { ch -> ch.isDigit() }.toIntOrNull() }
+        for (i in 0 until maxOf(rp.size, lp.size)) {
+            val rv = rp.getOrElse(i) { 0 }
+            val lv = lp.getOrElse(i) { 0 }
+            if (rv != lv) return rv > lv
+        }
+        return false
     }
 
     fun refreshOfflineTracks(silent: Boolean = false) {
@@ -1680,12 +1767,19 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun saveSessionSnapshot() {
         val st = _uiState.value
+        val nextLong = st.settings.longTrackPositions.toMutableMap()
+        val cur = st.currentTrack
+        if (cur != null && cur.videoId.isNotEmpty() && st.durationSec >= 600.0) {
+            if (st.positionSec >= 15.0 && st.positionSec < st.durationSec - 30.0) nextLong[cur.videoId] = st.positionSec
+            else nextLong.remove(cur.videoId)
+        }
         val nextSettings = st.settings.copy(
             lastQueue = st.queue.take(100),
             lastQueueIndex = st.queueIndex,
             lastPositionSeconds = st.positionSec,
             lastIsInfiniteMix = st.isInfiniteMix,
-            lastMixPlaylistId = st.activeMixPlaylistId
+            lastMixPlaylistId = st.activeMixPlaylistId,
+            longTrackPositions = nextLong
         )
         _uiState.update { it.copy(settings = nextSettings) }
         settingsRepo.save(nextSettings)
@@ -1705,5 +1799,9 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
         mediaController?.release()
         mediaController = null
         super.onCleared()
+    }
+
+    companion object {
+        const val APP_VERSION = "1.2.0"
     }
 }

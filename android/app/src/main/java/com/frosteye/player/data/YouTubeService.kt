@@ -231,22 +231,46 @@ class YouTubeService(private val auth: YouTubeAuth) {
         val tracks = mutableListOf<TrackItem>()
         try {
             val browseId = if (pid.startsWith("VL", ignoreCase = true)) pid else "VL$pid"
-            val root = postInnertube("browse", JSONObject().put("browseId", browseId))
-            if (root != null) {
-                val seen = HashSet<String>()
+            val seen = HashSet<String>()
+            val usedTokens = HashSet<String>()
+            var current = postInnertube("browse", JSONObject().put("browseId", browseId))
+            var page = 0
+            while (current != null && page < 8) {
+                val before = tracks.size
                 val nodes = mutableListOf<JSONObject>()
-                findObjectsWithKey(root, "playlistVideoRenderer", nodes)
+                findObjectsWithKey(current, "playlistVideoRenderer", nodes)
                 for (n in nodes) {
                     val t = parsePlaylistVideoRenderer(n, pid) ?: continue
                     if (t.videoId.isNotEmpty() && seen.add(t.videoId)) tracks.add(t)
                 }
-                if (tracks.isEmpty()) {
-                    tracks.addAll(parsePlaylistPanelTracks(root, pid))
+                if (tracks.isEmpty() && page == 0) {
+                    tracks.addAll(parsePlaylistPanelTracks(current, pid))
+                    tracks.forEach { if (it.videoId.isNotEmpty()) seen.add(it.videoId) }
                 }
+                if (page > 0 && tracks.size == before) break
+                val nextToken = extractContinuationToken(current)
+                if (nextToken.isEmpty() || !usedTokens.add(nextToken)) break
+                current = postInnertube("browse", JSONObject().put("continuation", nextToken))
+                page++
             }
         } catch (_: Exception) {
         }
         tracks
+    }
+
+    private fun extractContinuationToken(root: JSONObject): String {
+        val contNodes = mutableListOf<JSONObject>()
+        findObjectsWithKey(root, "continuationItemRenderer", contNodes)
+        for (i in contNodes.indices.reversed()) {
+            val tok = contNodes[i]
+                .optJSONObject("continuationEndpoint")
+                ?.optJSONObject("continuationCommand")
+                ?.optString("token", "")
+                .orEmpty()
+                .trim()
+            if (tok.isNotEmpty()) return tok
+        }
+        return ""
     }
 
     suspend fun resolveUrl(inputUrl: String): UrlResolveResult = withContext(Dispatchers.IO) {

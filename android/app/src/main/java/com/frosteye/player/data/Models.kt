@@ -166,7 +166,9 @@ data class AppSettings(
     val repeatMode: Int = 0,
     val syncedYtLikeIds: List<String> = emptyList(),
     val favoritesPlaylistId: String = "",
-    val favoritesSyncVersion: Int = 0
+    val favoritesSyncVersion: Int = 0,
+    val showStartupIntro: Boolean = true,
+    val longTrackPositions: Map<String, Double> = emptyMap()
 ) {
     fun normalized(): AppSettings {
         val cleanEq = (0 until 5).map { idx ->
@@ -181,7 +183,10 @@ data class AppSettings(
             crossfadeSec = if (crossfadeSec in listOf(0, 3, 5, 8)) crossfadeSec else 3,
             repeatMode = repeatMode.coerceIn(0, 2),
             playHistory = playHistory.take(80),
-            lastQueue = lastQueue.take(100)
+            lastQueue = lastQueue.take(100),
+            longTrackPositions = if (longTrackPositions.size > 40) {
+                longTrackPositions.entries.toList().takeLast(40).associate { it.key to it.value }
+            } else longTrackPositions
         )
     }
 
@@ -200,6 +205,10 @@ data class AppSettings(
         put("syncedYtLikeIds", JSONArray().apply { syncedYtLikeIds.forEach { put(it) } })
         put("favoritesPlaylistId", favoritesPlaylistId)
         put("favoritesSyncVersion", favoritesSyncVersion)
+        put("showStartupIntro", showStartupIntro)
+        put("longTrackPositions", JSONObject().apply {
+            longTrackPositions.forEach { (k, v) -> if (k.isNotEmpty() && v > 0.0) put(k, v) }
+        })
         put("savedMixes", JSONArray().apply { savedMixes.forEach { put(it.toJson()) } })
         put("savedTracks", JSONArray().apply { savedTracks.forEach { put(it.toJson()) } })
         put("localPlaylists", JSONArray().apply { localPlaylists.forEach { put(it.toJson()) } })
@@ -253,6 +262,15 @@ data class AppSettings(
                     if (v.isNotEmpty()) syncedIds.add(v)
                 }
             }
+            val longPosMap = mutableMapOf<String, Double>()
+            obj.optJSONObject("longTrackPositions")?.let { lo ->
+                val keys = lo.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = lo.optDouble(k, 0.0)
+                    if (k.isNotEmpty() && v > 0.0) longPosMap[k] = v
+                }
+            }
 
             return AppSettings(
                 theme = obj.optString("theme", "obsidian"),
@@ -277,7 +295,9 @@ data class AppSettings(
                 repeatMode = obj.optInt("repeatMode", 0),
                 syncedYtLikeIds = syncedIds,
                 favoritesPlaylistId = obj.optString("favoritesPlaylistId", ""),
-                favoritesSyncVersion = obj.optInt("favoritesSyncVersion", 0)
+                favoritesSyncVersion = obj.optInt("favoritesSyncVersion", 0),
+                showStartupIntro = obj.optBoolean("showStartupIntro", true),
+                longTrackPositions = longPosMap
             ).normalized()
         }
     }

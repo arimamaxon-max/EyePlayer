@@ -458,29 +458,43 @@ namespace FrostEyePlayer
                 if (root != null)
                 {
                     HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
-                    List<Dictionary<string, object>> nodes = new List<Dictionary<string, object>>();
-                    FindObjectsWithKey(root, "playlistVideoRenderer", nodes);
-                    for (int i = 0; i < nodes.Count; i++)
+                    HashSet<string> usedTokens = new HashSet<string>(StringComparer.Ordinal);
+                    Dictionary<string, object> current = root;
+                    for (int page = 0; page < 8 && current != null; page++)
                     {
-                        TrackItem item = ParsePlaylistVideoRenderer(nodes[i], pid);
-                        if (item != null && !string.IsNullOrEmpty(item.VideoId) && seen.Add(item.VideoId))
+                        ct.ThrowIfCancellationRequested();
+                        int before = tracks.Count;
+                        List<Dictionary<string, object>> nodes = new List<Dictionary<string, object>>();
+                        FindObjectsWithKey(current, "playlistVideoRenderer", nodes);
+                        for (int i = 0; i < nodes.Count; i++)
                         {
-                            tracks.Add(item);
-                        }
-                    }
-
-                    if (tracks.Count == 0)
-                    {
-                        List<Dictionary<string, object>> panelNodes = new List<Dictionary<string, object>>();
-                        FindObjectsWithKey(root, "playlistPanelVideoRenderer", panelNodes);
-                        for (int i = 0; i < panelNodes.Count; i++)
-                        {
-                            TrackItem item = ParsePlaylistPanelVideoRenderer(panelNodes[i], pid);
+                            TrackItem item = ParsePlaylistVideoRenderer(nodes[i], pid);
                             if (item != null && !string.IsNullOrEmpty(item.VideoId) && seen.Add(item.VideoId))
                             {
                                 tracks.Add(item);
                             }
                         }
+
+                        if (tracks.Count == 0 && page == 0)
+                        {
+                            List<Dictionary<string, object>> panelNodes = new List<Dictionary<string, object>>();
+                            FindObjectsWithKey(current, "playlistPanelVideoRenderer", panelNodes);
+                            for (int i = 0; i < panelNodes.Count; i++)
+                            {
+                                TrackItem item = ParsePlaylistPanelVideoRenderer(panelNodes[i], pid);
+                                if (item != null && !string.IsNullOrEmpty(item.VideoId) && seen.Add(item.VideoId))
+                                {
+                                    tracks.Add(item);
+                                }
+                            }
+                        }
+
+                        if (page > 0 && tracks.Count == before) break;
+                        string nextToken = ExtractContinuationToken(current);
+                        if (string.IsNullOrEmpty(nextToken) || !usedTokens.Add(nextToken)) break;
+                        Dictionary<string, object> contBody = new Dictionary<string, object>();
+                        contBody["continuation"] = nextToken;
+                        current = await PostInnertubeAsync("browse", contBody, ct).ConfigureAwait(false);
                     }
                 }
             }
@@ -495,6 +509,22 @@ namespace FrostEyePlayer
             }
 
             return tracks;
+        }
+
+        private static string ExtractContinuationToken(Dictionary<string, object> root)
+        {
+            if (root == null) return string.Empty;
+            List<Dictionary<string, object>> contNodes = new List<Dictionary<string, object>>();
+            FindObjectsWithKey(root, "continuationItemRenderer", contNodes);
+            for (int i = contNodes.Count - 1; i >= 0; i--)
+            {
+                Dictionary<string, object> node = contNodes[i];
+                Dictionary<string, object> ep = GetDict(node, "continuationEndpoint");
+                Dictionary<string, object> cmd = ep != null ? GetDict(ep, "continuationCommand") : null;
+                string tok = cmd != null ? GetString(cmd, "token") : string.Empty;
+                if (!string.IsNullOrWhiteSpace(tok)) return tok.Trim();
+            }
+            return string.Empty;
         }
 
         public async Task<UrlResolveResult> ResolveUrlAsync(string inputUrl, CancellationToken ct)
