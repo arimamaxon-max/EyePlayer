@@ -56,14 +56,21 @@ namespace FrostEyePlayer
             @"\s*[\[(]\s*(?:official(?: music)? (?:video|audio)|out on all platforms|lyrics?|visualizer)\s*[\])]|(?: - Topic| · SC)$",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
         private string _rawTitle, _rawArtist, _displayTitle, _displayArtist;
+        private static string CleanDisplay(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            string n = s;
+            try { n = s.Normalize(System.Text.NormalizationForm.FormKC); } catch { }
+            return Noise.Replace(n, "").Trim();
+        }
         public string DisplayTitle()
         {
-            if (_rawTitle != Title) { _rawTitle = Title; _displayTitle = Noise.Replace(Title ?? "", "").Trim(); }
+            if (_rawTitle != Title) { _rawTitle = Title; _displayTitle = CleanDisplay(Title); }
             return string.IsNullOrEmpty(_displayTitle) ? Title : _displayTitle;
         }
         public string DisplayArtist()
         {
-            if (_rawArtist != Author) { _rawArtist = Author; _displayArtist = Noise.Replace(Author ?? "", "").Trim(); }
+            if (_rawArtist != Author) { _rawArtist = Author; _displayArtist = CleanDisplay(Author); }
             return _displayArtist ?? "";
         }
 

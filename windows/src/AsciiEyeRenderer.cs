@@ -9,8 +9,8 @@ namespace FrostEyePlayer
 {
     public class AsciiEyeRenderer : IDisposable
     {
-        private const int CellW = 6;
-        private const int CellH = 6;
+        private const int CellW = 5;
+        private const int CellH = 5;
         private const int SnowSize = 11;
         private const int RampCount = 32;
         private const int SnowGlyphOffset = 32;
@@ -541,9 +541,9 @@ namespace FrostEyePlayer
                             }
                             else if (themeMode == ThemeObsidian)
                             {
-                                rCol = Clamp(irisShade * 0.92f, 0.0f, 1.0f);
-                                gCol = Clamp(irisShade * 0.96f, 0.0f, 1.0f);
-                                bCol = Clamp(irisShade * 1.04f, 0.0f, 1.0f);
+                                rCol = Clamp(irisShade * 0.94f + collarette * 0.08f, 0.0f, 1.0f);
+                                gCol = Clamp(irisShade * 0.98f + collarette * 0.10f, 0.0f, 1.0f);
+                                bCol = Clamp(irisShade * 1.10f + collarette * 0.14f, 0.0f, 1.0f);
                             }
                             else
                             {
@@ -884,10 +884,10 @@ namespace FrostEyePlayer
                 if (i > 0)
                 {
                     float t = i / (float)(RampCount - 1);
-                    // Gaussian sigma grows gently with luminance for soft, glowing frosted glass look
-                    float sigma = 0.82f + 1.26f * (float)Math.Pow(t, 0.78);
+                    // Tighter, richer Gaussian glow tuned for crisp 5x5 velvet resolution (+44% detail)
+                    float sigma = 0.72f + 1.10f * (float)Math.Pow(t, 0.76);
                     float invTwoSig2 = 1.0f / (2.0f * sigma * sigma);
-                    float opacity = 0.24f + 0.62f * (float)Math.Pow(t, 0.76);
+                    float opacity = 0.28f + 0.66f * (float)Math.Pow(t, 0.72);
                     for (int y = 0; y < CellH; y++)
                     {
                         float dy = y - cy;
@@ -896,10 +896,9 @@ namespace FrostEyePlayer
                             float dx = x - cx;
                             float d2 = dx * dx + dy * dy;
                             float gauss = (float)Math.Exp(-d2 * invTwoSig2);
-                            // Soft edge taper prevents square clipping against cell border
-                            float edge = Clamp(1.0f - (float)Math.Sqrt(d2) / (CellW * 0.52f), 0f, 1f);
+                            float edge = Clamp(1.0f - (float)Math.Sqrt(d2) / (CellW * 0.56f), 0f, 1f);
                             edge = edge * edge * (3f - 2f * edge);
-                            float a = Clamp(gauss * (0.45f + 0.55f * edge) * opacity, 0f, 1f);
+                            float a = Clamp(gauss * (0.48f + 0.52f * edge) * opacity, 0f, 1f);
                             mask[y * CellW + x] = (byte)ClampByte((int)Math.Round(a * 255f));
                         }
                     }
