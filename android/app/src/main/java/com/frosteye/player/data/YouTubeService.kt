@@ -293,8 +293,13 @@ class YouTubeService(private val auth: YouTubeAuth) {
     fun tryGetCachedAudioUrl(videoId: String): ResolvedAudio? {
         val id = videoId.trim()
         if (id.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        if (audioCache.size > 120) {
+            audioCache.entries.removeIf { it.value.expiresAtMs <= now }
+            if (audioCache.size > 120) audioCache.clear()
+        }
         val cached = audioCache[id] ?: return null
-        if (cached.expiresAtMs > System.currentTimeMillis() && cached.audio.url.isNotEmpty()) {
+        if (cached.expiresAtMs > now && cached.audio.url.isNotEmpty()) {
             return cached.audio
         }
         audioCache.remove(id)

@@ -16,29 +16,56 @@ import java.util.concurrent.TimeUnit
 class AudioDiskCache(context: Context) {
     private val cacheDir = File(context.applicationContext.cacheDir, "audio_cache").apply { mkdirs() }
     private val inFlight = ConcurrentHashMap<String, Boolean>()
+    @Volatile
+    private var pinnedKeys: Set<String> = emptySet()
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
     private fun safeKey(videoId: String): String =
         videoId.trim().replace(Regex("[^A-Za-z0-9_-]"), "_")
 
-    fun getCachedFile(videoId: String): File? {
+    fun setPinnedTracks(currentVideoId: String?, lastVideoId: String?) {
+        val next = mutableSetOf<String>()
+        currentVideoId?.takeIf { it.isNotBlank() }?.let { next.add(safeKey(it)) }
+        lastVideoId?.takeIf { it.isNotBlank() }?.let { next.add(safeKey(it)) }
+        pinnedKeys = next
+    }
+
+    fun cancelActivePrefetch() {
+        try {
+            client.dispatcher.cancelAll()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun getCachedFile(videoId: String, expectedDurationSec: Int = 0): File? {
         val key = safeKey(videoId)
         if (key.isEmpty()) return null
         val files = cacheDir.listFiles() ?: return null
+        val minExpected = if (expectedDurationSec > 0) {
+            maxOf(MIN_VALID_BYTES, expectedDurationSec.toLong() * MIN_BYTES_PER_SEC)
+        } else {
+            MIN_VALID_BYTES
+        }
         for (f in files) {
             if (!f.isFile) continue
             val name = f.name
-            if (name.startsWith("$key.") && !name.endsWith(".part") && f.length() > MIN_VALID_BYTES) {
-                try {
-                    f.setLastModified(System.currentTimeMillis())
-                } catch (_: Exception) {
+            if (name.startsWith("$key.") && !name.endsWith(".part")) {
+                if (f.length() >= minExpected) {
+                    try {
+                        f.setLastModified(System.currentTimeMillis())
+                    } catch (_: Exception) {
+                    }
+                    return f
+                } else {
+                    // Remove corrupt/truncated stub so playback/replay streams cleanly
+                    try { f.delete() } catch (_: Exception) { }
                 }
-                return f
             }
         }
         return null
@@ -63,6 +90,7 @@ class AudioDiskCache(context: Context) {
     }
 
     fun clearAll() {
+        cancelActivePrefetch()
         cacheDir.listFiles()?.forEach { f ->
             if (f.isFile) {
                 try { f.delete() } catch (_: Exception) { }
@@ -74,9 +102,18 @@ class AudioDiskCache(context: Context) {
         if (track.source == "local" || track.hasLocalSource()) return@withContext false
         val id = track.videoId.trim()
         if (id.isEmpty()) return@withContext false
-        // Skip huge mixes (> 15 min) so one long video does not evict dozens of songs
-        if (track.durationSeconds > 900) return@withContext false
-        if (getCachedFile(id) != null) return@withContext true
+        // Skip unknown-duration or long tracks/mixes (> 10 min) so they never clog cache or starve bandwidth
+        if (track.durationSeconds <= 0 || track.durationSeconds > MAX_PREFETCH_DURATION_SEC) return@withContext false
+        if (getCachedFile(id, track.durationSeconds) != null) return@withContext true
+
+        // Keep healthy free space on device storage
+        val usable = try { cacheDir.usableSpace } catch (_: Exception) { Long.MAX_VALUE }
+        if (usable < MIN_FREE_SPACE_BYTES) {
+            trimCacheIfNeeded(forceTargetBytes = LOW_SPACE_TARGET_BYTES)
+            if (try { cacheDir.usableSpace } catch (_: Exception) { Long.MAX_VALUE } < MIN_FREE_SPACE_BYTES) {
+                return@withContext false
+            }
+        }
 
         val key = safeKey(id)
         if (inFlight.putIfAbsent(key, true) != null) return@withContext false
@@ -104,7 +141,8 @@ class AudioDiskCache(context: Context) {
                 downloadDirect(resolved.url, resolved.userAgent, tmpFile)
             }
 
-            if (!ok || tmpFile.length() <= MIN_VALID_BYTES) {
+            val minExpected = maxOf(MIN_VALID_BYTES, track.durationSeconds.toLong() * MIN_BYTES_PER_SEC)
+            if (!ok || tmpFile.length() < minExpected) {
                 tmpFile.delete()
                 return@withContext false
             }
@@ -136,6 +174,8 @@ class AudioDiskCache(context: Context) {
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@withContext false
             val body = resp.body ?: return@withContext false
+            val expectedLen = body.contentLength()
+            if (expectedLen > MAX_SINGLE_FILE_BYTES) return@withContext false
             var total = 0L
             body.byteStream().use { input ->
                 FileOutputStream(outFile).use { output ->
@@ -151,7 +191,7 @@ class AudioDiskCache(context: Context) {
                     output.flush()
                 }
             }
-            total > MIN_VALID_BYTES
+            total > MIN_VALID_BYTES && (expectedLen <= 0L || total >= expectedLen)
         }
     }
 
@@ -204,22 +244,30 @@ class AudioDiskCache(context: Context) {
             }
             output.flush()
         }
-        pos > MIN_VALID_BYTES && (totalLength <= 0L || pos >= totalLength)
+        // Only accept complete verified files (never save truncated chunks as playable tracks)
+        pos > MIN_VALID_BYTES && totalLength > 0L && pos >= totalLength
     }
 
-    private fun trimCacheIfNeeded() {
+    private fun trimCacheIfNeeded(forceTargetBytes: Long = TARGET_AFTER_TRIM_BYTES) {
         val now = System.currentTimeMillis()
         cacheDir.listFiles()?.forEach { f ->
-            if (f.isFile && f.name.endsWith(".part") && now - f.lastModified() > 10 * 60_000L) {
+            if (f.isFile && f.name.endsWith(".part") && now - f.lastModified() > 5 * 60_000L) {
                 try { f.delete() } catch (_: Exception) { }
             }
         }
         val files = cacheDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") } ?: return
         var total = files.sumOf { it.length() }
-        if (total <= MAX_CACHE_BYTES) return
-        val sortedOldestFirst = files.sortedBy { it.lastModified() }
-        for (f in sortedOldestFirst) {
-            if (total <= TARGET_AFTER_TRIM_BYTES) break
+        val limit = if (forceTargetBytes < TARGET_AFTER_TRIM_BYTES) forceTargetBytes else MAX_CACHE_BYTES
+        if (total <= limit) return
+        val pinned = pinnedKeys
+        // Evict unpinned oldest files first so currently playing & just-played tracks survive for replay
+        val unpinnedOldestFirst = files.filter { f ->
+            val dot = f.name.indexOf('.')
+            val base = if (dot > 0) f.name.substring(0, dot) else f.name
+            base !in pinned
+        }.sortedBy { it.lastModified() }
+        for (f in unpinnedOldestFirst) {
+            if (total <= forceTargetBytes) break
             val len = f.length()
             if (f.delete()) {
                 total -= len
@@ -229,9 +277,13 @@ class AudioDiskCache(context: Context) {
 
     companion object {
         private const val CHUNK_SIZE = 512L * 1024L
-        private const val MIN_VALID_BYTES = 8L * 1024L
-        private const val MAX_SINGLE_FILE_BYTES = 35L * 1024L * 1024L
-        private const val MAX_CACHE_BYTES = 250L * 1024L * 1024L
-        private const val TARGET_AFTER_TRIM_BYTES = 200L * 1024L * 1024L
+        private const val MIN_VALID_BYTES = 16L * 1024L
+        private const val MIN_BYTES_PER_SEC = 3_500L // ~28 kbps sanity floor against truncated stubs
+        private const val MAX_PREFETCH_DURATION_SEC = 600 // 10 min max for background prefetch
+        private const val MAX_SINGLE_FILE_BYTES = 14L * 1024L * 1024L
+        private const val MAX_CACHE_BYTES = 120L * 1024L * 1024L
+        private const val TARGET_AFTER_TRIM_BYTES = 85L * 1024L * 1024L
+        private const val LOW_SPACE_TARGET_BYTES = 40L * 1024L * 1024L
+        private const val MIN_FREE_SPACE_BYTES = 150L * 1024L * 1024L
     }
 }

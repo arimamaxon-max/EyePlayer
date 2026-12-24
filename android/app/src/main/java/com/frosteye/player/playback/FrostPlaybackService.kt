@@ -47,7 +47,7 @@ class FrostPlaybackService : MediaSessionService() {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 15_000, // minBufferMs
-                60_000, // maxBufferMs
+                90_000, // maxBufferMs (smooth long 30+ min tracks without downloading whole file)
                 1_000,  // bufferForPlaybackMs (fast start)
                 2_000   // bufferForPlaybackAfterRebufferMs
             )

@@ -2346,7 +2346,7 @@ private fun SettingsBottomSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Офлайн-кэш предзагрузки", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text("${state.cacheFileCount} треков · $cacheMb МБ (лимит 250 МБ)", color = palette.textSecondary, fontSize = 11.sp)
+                    Text("${state.cacheFileCount} треков · $cacheMb МБ (лимит 120 МБ)", color = palette.textSecondary, fontSize = 11.sp)
                 }
                 TextButton(onClick = onClearCache, enabled = state.cacheSizeBytes > 0L) {
                     Text("Очистить", color = if (state.cacheSizeBytes > 0L) Color(0xFFF87171) else palette.textSecondary.copy(alpha = 0.4f), fontSize = 12.sp)

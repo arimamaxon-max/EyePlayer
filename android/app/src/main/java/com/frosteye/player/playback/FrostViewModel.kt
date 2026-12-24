@@ -140,6 +140,7 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
     private var usedAlternative = false
     private var playingFromDiskCache = false
     private var consecutiveFailures = 0
+    private var lastPlayedVideoId = ""
     private var lastYtFavSyncMs = 0L
     private var ytFavSyncRunning = false
     private val networkListener = object : ConnectivityManager.NetworkCallback() {
@@ -216,7 +217,7 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
                             yt.invalidateAudioUrl(cur.videoId)
                             showToast("Пробуем резервный поток...", false)
                             pendingResumeSeekSec = st.positionSec
-                            playQueueIndex(st.queueIndex, preferHls = true, alternative = usedAlternative)
+                            playQueueIndex(st.queueIndex, preferHls = !playingFromDiskCache, alternative = usedAlternative, bypassDiskCache = true)
                             return
                         }
                         if (cur != null) {
@@ -793,7 +794,7 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
             consecutiveFailures++
             val nextIdx = st.queueIndex + 1
             val nextTrack = st.queue.getOrNull(nextIdx)
-            val nextIsLocalOrCached = nextTrack != null && (nextTrack.hasLocalSource() || diskCache.getCachedFile(nextTrack.videoId) != null)
+            val nextIsLocalOrCached = nextTrack != null && (nextTrack.hasLocalSource() || diskCache.getCachedFile(nextTrack.videoId, nextTrack.durationSeconds) != null)
             if (nextTrack != null && (consecutiveFailures < 3 || nextIsLocalOrCached)) {
                 playQueueIndex(nextIdx)
             } else {
@@ -804,15 +805,28 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun playQueueIndex(index: Int, preferHls: Boolean = false, fadeInMs: Long = 0L, alternative: Boolean = false) {
+    fun playQueueIndex(
+        index: Int,
+        preferHls: Boolean = false,
+        fadeInMs: Long = 0L,
+        alternative: Boolean = false,
+        bypassDiskCache: Boolean = false
+    ) {
         val st = _uiState.value
         val track = st.queue.getOrNull(index) ?: return
+
+        val prevTrackId = st.currentTrack?.videoId.orEmpty()
+        if (prevTrackId.isNotEmpty() && prevTrackId != track.videoId) {
+            lastPlayedVideoId = prevTrackId
+        }
+        diskCache.setPinnedTracks(track.videoId, lastPlayedVideoId)
 
         if (index != st.queueIndex) pendingResumeSeekSec = -1.0
         startWatch?.cancel()
         prefetchJob?.cancel()
+        diskCache.cancelActivePrefetch()
         usedAlternative = alternative
-        if (!preferHls) retriedTrackKey = ""
+        if (!preferHls && !bypassDiskCache) retriedTrackKey = ""
         mediaController?.stop()
         mediaController?.clearMediaItems()
         fadeJob?.cancel()
@@ -846,8 +860,9 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
         playJob = viewModelScope.launch {
             try {
                 var isHlsStream = false
-                val cachedDiskFile = if (!track.hasLocalSource() && track.videoId.isNotEmpty()) {
-                    diskCache.getCachedFile(track.videoId)
+                val isLongTrack = track.durationSeconds > 600
+                val cachedDiskFile = if (!bypassDiskCache && !track.hasLocalSource() && track.videoId.isNotEmpty() && !isLongTrack) {
+                    diskCache.getCachedFile(track.videoId, track.durationSeconds)
                 } else null
                 playingFromDiskCache = cachedDiskFile != null
                 val mediaUri: Uri = when {
@@ -856,7 +871,10 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
                     cachedDiskFile != null -> Uri.fromFile(cachedDiskFile)
                     else -> {
                         if (track.source == "local") throw IllegalStateException("Файл остался на ПК")
-                        val resolved = yt.resolveAudioUrl(track.videoId, allowHls = !preferHls, preferHls = !preferHls)
+                        // For long tracks (>10 min), prefer direct chunked Range streaming so playback starts in ~1s
+                        // without downloading/parsing a huge multi-hundred-segment HLS manifest.
+                        val useHls = if (isLongTrack) preferHls else !preferHls
+                        val resolved = yt.resolveAudioUrl(track.videoId, allowHls = useHls, preferHls = useHls)
                         ensureActive()
                         isHlsStream = resolved.isHls
                         FrostPlaybackService.activeService?.updateStreamUserAgent(resolved.userAgent)
@@ -893,21 +911,38 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
 
                 if (track.source in listOf("yt", "sc") && !track.hasLocalSource() && !playingFromDiskCache) {
                     startWatch?.cancel()
-                    val timeoutMs = when {
-                        preferHls -> 8000L
-                        track.source == "sc" -> 10000L
-                        else -> 12000L
+                    // Progress-aware watchdog: never kill a long track (e.g. 30 min) while bytes are actively buffering!
+                    val stallLimitMs = when {
+                        track.source == "sc" -> 12_000L
+                        isLongTrack -> 20_000L
+                        preferHls -> 12_000L
+                        else -> 16_000L
                     }
+                    val totalLimitMs = if (isLongTrack) 45_000L else 30_000L
                     startWatch = viewModelScope.launch {
-                        delay(timeoutMs)
-                        val c = mediaController
-                        if (_uiState.value.currentTrack == track && c?.playWhenReady == true && !c.isPlaying &&
-                            (c.playbackState != Player.STATE_READY || c.currentPosition <= 0L)) {
-                            logPlaybackError(track.videoId, "buffering-timeout", "Превышено время ожидания старта потока (${track.source})")
-                            if (track.source == "sc" && !usedAlternative) {
-                                showToast("SoundCloud завис · ищу на YouTube", true)
+                        val startedAt = System.currentTimeMillis()
+                        var lastProgressAt = startedAt
+                        var lastBufferedMs = 0L
+                        while (true) {
+                            delay(2_000L)
+                            val c = mediaController
+                            if (_uiState.value.currentTrack != track || c == null || !c.playWhenReady) return@launch
+                            if (c.isPlaying || (c.playbackState == Player.STATE_READY && c.currentPosition > 0L)) return@launch
+
+                            val now = System.currentTimeMillis()
+                            val bufNow = c.bufferedPosition.coerceAtLeast(0L)
+                            if (bufNow > lastBufferedMs + 500L) {
+                                lastBufferedMs = bufNow
+                                lastProgressAt = now
                             }
-                            recover(track)
+                            if (now - lastProgressAt >= stallLimitMs || now - startedAt >= totalLimitMs) {
+                                logPlaybackError(track.videoId, "buffering-timeout", "Поток завис (buf=${bufNow}ms, ${track.source}, long=$isLongTrack)")
+                                if (track.source == "sc" && !usedAlternative) {
+                                    showToast("SoundCloud завис · ищу на YouTube", true)
+                                }
+                                recover(track)
+                                return@launch
+                            }
                         }
                     }
                 }
@@ -930,24 +965,42 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
                 applyFxToService()
 
                 prefetchJob = viewModelScope.launch(Dispatchers.IO) {
-                    delay(2500)
+                    // Wait until the active track is actually playing and has a healthy buffer so prefetch NEVER starves it
+                    var waited = 0
+                    while (waited < 30) {
+                        ensureActive()
+                        val sNow = _uiState.value
+                        val ready = sNow.currentTrack == track && sNow.isPlaying &&
+                            (playingFromDiskCache || sNow.bufferedSec - sNow.positionSec >= 8.0)
+                        if (ready) break
+                        delay(1_000L)
+                        waited++
+                    }
+                    delay(3_000L)
+                    if (_uiState.value.currentTrack != track) return@launch
                     val q = _uiState.value.queue
                     val candidates = buildList {
-                        // Cache current track so replays / going back work offline
-                        if (!playingFromDiskCache && track.source != "local" && !track.hasLocalSource()) {
+                        // Cache current short track for instant offline replay (skip long >10 min mixes)
+                        if (!playingFromDiskCache && track.source != "local" && !track.hasLocalSource() &&
+                            track.durationSeconds in 1..600) {
                             add(track)
                         }
-                        // Cache next 3 upcoming tracks for uninterrupted listening
-                        for (offset in 1..3) {
-                            q.getOrNull(index + offset)?.let { add(it) }
+                        // Cache only next 2 short upcoming tracks to keep bandwidth & cache clean
+                        var addedNext = 0
+                        var offset = 1
+                        while (addedNext < 2 && index + offset < q.size && offset <= 5) {
+                            val cand = q[index + offset]
+                            if (cand.source != "local" && !cand.hasLocalSource() && cand.durationSeconds in 1..600) {
+                                add(cand)
+                                addedNext++
+                            }
+                            offset++
                         }
-                        // Also cache previous track if not yet cached
-                        q.getOrNull(index - 1)?.let { add(it) }
                     }
                     var cachedAny = false
                     for (cand in candidates) {
                         ensureActive()
-                        if (cand.source != "local" && !cand.hasLocalSource() && cand.videoId.isNotEmpty()) {
+                        if (cand.videoId.isNotEmpty()) {
                             try {
                                 if (diskCache.prefetchTrack(cand, yt)) cachedAny = true
                             } catch (e: CancellationException) {
@@ -1088,6 +1141,7 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
     fun clearQueue() {
         startWatch?.cancel()
         prefetchJob?.cancel()
+        diskCache.cancelActivePrefetch()
         playJob?.cancel()
         fadeJob?.cancel()
         crossfadeTriggered = false
