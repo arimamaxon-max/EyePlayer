@@ -37,30 +37,30 @@ namespace FrostEyePlayer
 
         public static Color TextPrimary
         {
-            get { return Color.FromArgb(245, 247, 250); }
+            get { return Color.FromArgb(247, 248, 252); }
         }
 
         public static Color TextSecondary
         {
-            get { return Color.FromArgb(138, 147, 165); }
+            get { return Color.FromArgb(148, 154, 168); }
         }
 
         public static Color GlassCardBg(string theme, int alpha)
         {
-            if (IsObsidian(theme)) return Color.FromArgb(alpha, 12, 12, 15);
-            return IsCrimson(theme) ? Color.FromArgb(alpha, 14, 10, 13) : Color.FromArgb(alpha, 12, 14, 20);
+            if (IsObsidian(theme)) return Color.FromArgb(alpha, 10, 10, 13);
+            return IsCrimson(theme) ? Color.FromArgb(alpha, 12, 9, 11) : Color.FromArgb(alpha, 9, 10, 14);
         }
 
         public static Color SearchBg(string theme)
         {
-            if (IsObsidian(theme)) return Color.FromArgb(19, 19, 23);
-            return IsCrimson(theme) ? Color.FromArgb(24, 17, 21) : Color.FromArgb(20, 23, 32);
+            if (IsObsidian(theme)) return Color.FromArgb(16, 16, 20);
+            return IsCrimson(theme) ? Color.FromArgb(20, 15, 18) : Color.FromArgb(16, 18, 24);
         }
 
         public static Color WindowBg(string theme)
         {
-            if (IsObsidian(theme)) return Color.FromArgb(6, 6, 8);
-            return IsCrimson(theme) ? Color.FromArgb(5, 4, 6) : Color.FromArgb(5, 6, 9);
+            if (IsObsidian(theme)) return Color.FromArgb(4, 4, 6);
+            return IsCrimson(theme) ? Color.FromArgb(5, 3, 5) : Color.FromArgb(4, 5, 8);
         }
 
         public static Color GlassCardBorder(int alpha)

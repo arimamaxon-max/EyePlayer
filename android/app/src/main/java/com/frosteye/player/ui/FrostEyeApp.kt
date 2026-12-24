@@ -875,35 +875,41 @@ private fun StartupIntroOverlay(palette: FrostPalette) {
             }
         }
 
-        // Classical monochrome Creation of Adam hands gliding toward the center icon
+        // Classical monochrome Creation of Adam hands anchored flush to screen edges (zero wrist cut-off!)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { translationY = (-size.height * 0.03f) },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Image(
                 painter = painterResource(id = R.drawable.hand_left),
                 contentDescription = null,
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .weight(1f)
                     .graphicsLayer {
                         alpha = handAlpha
-                        translationX = -((1f - handT) * 140.dp.toPx()) + 8.dp.toPx()
+                        scaleX = 1.18f
+                        scaleY = 1.18f
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+                        translationX = -((1f - handT) * 145.dp.toPx())
                     }
             )
-            Spacer(Modifier.width(86.dp))
+            Spacer(Modifier.width(92.dp))
             Image(
                 painter = painterResource(id = R.drawable.hand_right),
                 contentDescription = null,
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .weight(1f)
                     .graphicsLayer {
                         alpha = handAlpha
-                        translationX = ((1f - handT) * 140.dp.toPx()) - 8.dp.toPx()
+                        scaleX = 1.18f
+                        scaleY = 1.18f
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                        translationX = ((1f - handT) * 145.dp.toPx())
                     }
             )
         }

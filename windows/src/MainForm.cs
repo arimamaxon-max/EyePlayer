@@ -513,18 +513,30 @@ namespace FrostEyePlayer
             base.SetVisibleCore(value);
         }
 
+        private static Font PickCleanFont(float size, FontStyle style)
+        {
+            try
+            {
+                Font f = new Font("Segoe UI Variable Display", size, style);
+                if (f.Name.IndexOf("Variable", StringComparison.OrdinalIgnoreCase) >= 0) return f;
+                f.Dispose();
+            }
+            catch { }
+            return new Font("Segoe UI Semibold", size, style);
+        }
+
         private void InitFonts()
         {
-            _fontBrand = new Font("Segoe UI Semibold", 10.5f, FontStyle.Regular);
-            _fontHeroTitle = new Font("Segoe UI Semibold", 11.5f, FontStyle.Regular);
-            _fontTab = new Font("Segoe UI", 8.5f, FontStyle.Regular);
-            _fontTabBold = new Font("Segoe UI Semibold", 8.5f, FontStyle.Regular);
-            _fontTitle = new Font("Segoe UI Semibold", 9.25f, FontStyle.Regular);
-            _fontSub = new Font("Segoe UI", 8.15f, FontStyle.Regular);
-            _fontBadge = new Font("Segoe UI Semibold", 7f, FontStyle.Regular);
+            _fontBrand = PickCleanFont(11.2f, FontStyle.Regular);
+            _fontHeroTitle = PickCleanFont(12.2f, FontStyle.Regular);
+            _fontTab = new Font("Segoe UI", 8.6f, FontStyle.Regular);
+            _fontTabBold = PickCleanFont(8.6f, FontStyle.Regular);
+            _fontTitle = PickCleanFont(9.4f, FontStyle.Regular);
+            _fontSub = new Font("Segoe UI", 8.2f, FontStyle.Regular);
+            _fontBadge = PickCleanFont(6.8f, FontStyle.Regular);
             _fontMono = new Font("Consolas", 8f, FontStyle.Regular);
-            _fontMiniBtn = new Font("Segoe UI Semibold", 8f, FontStyle.Regular);
-            _fontSheetBtn = new Font("Segoe UI Semibold", 8.25f, FontStyle.Regular);
+            _fontMiniBtn = PickCleanFont(8.0f, FontStyle.Regular);
+            _fontSheetBtn = PickCleanFont(8.2f, FontStyle.Regular);
 
             _textBrush = new SolidBrush(FrostPalette.TextPrimary);
 
@@ -1545,7 +1557,7 @@ namespace FrostEyePlayer
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
                 string theme = _settings.Theme;
                 _coverCache.ReleaseRetired();
@@ -1742,11 +1754,12 @@ namespace FrostEyePlayer
                 }
             }
 
-            // Classical monochrome Creation of Adam hands gliding inward toward the center icon
+            // Classical monochrome Creation of Adam hands anchored FLUSH to window left/right edges (ZERO wrist cut-off!)
             float handT = EaseOutCubic(Clamp01(t / 1.08f));
-            float handAlpha = Clamp01(t / 0.36f) * overlayAlpha;
-            float handW = Math.Min(360f, Math.Max(220f, w * 0.33f));
-            float gapHalf = 66f + (1f - handT) * 165f + exitEase * 60f;
+            float handAlpha = Clamp01(t / 0.34f) * overlayAlpha;
+            float gapHalf = 62f + (1f - handT) * 145f + exitEase * 68f;
+            float baseHandW = Math.Max(w * 0.52f - 54f, 320f);
+            float handW = baseHandW + (1f - handT) * 35f;
 
             InterpolationMode prevInterp = g.InterpolationMode;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -1760,6 +1773,7 @@ namespace FrostEyePlayer
                 {
                     float hlH = handW * (_handLeftBmp.Height / (float)_handLeftBmp.Width);
                     int x = (int)Math.Round(cx - gapHalf - handW);
+                    // Ensure wrist always extends past left edge when settled
                     int y = (int)Math.Round(cy - hlH * 0.44f);
                     g.DrawImage(_handLeftBmp, new Rectangle(x, y, (int)Math.Round(handW), (int)Math.Round(hlH)),
                         0, 0, _handLeftBmp.Width, _handLeftBmp.Height, GraphicsUnit.Pixel, ia);
@@ -1805,28 +1819,54 @@ namespace FrostEyePlayer
             }
             g.InterpolationMode = prevInterp;
 
-            // Editorial monochrome wordmark "───  EYEPLAYER  ───" below the hands
+            // Editorial monochrome wordmark with smooth per-character tracking + gradient hairlines
             float titleT = EaseOutCubic(Clamp01((t - 0.78f) / 0.55f));
             float titleAlpha = titleT * overlayAlpha;
             if (titleAlpha > 0.01f)
             {
-                float ty = cy + 128f + (1f - titleT) * 14f - exitEase * 6f;
-                using (Pen linePen = new Pen(Color.FromArgb((int)(85 * titleAlpha), 240, 244, 255), 1f))
+                float ty = cy + 132f + (1f - titleT) * 14f - exitEase * 6f;
+                string word = "EYEPLAYER";
+                using (Font tf = PickCleanFont(12.5f, FontStyle.Regular))
+                using (SolidBrush tb = new SolidBrush(Color.FromArgb((int)(244 * titleAlpha), 248, 255)))
                 {
-                    g.DrawLine(linePen, cx - 155f, ty, cx - 86f, ty);
-                    g.DrawLine(linePen, cx + 86f, ty, cx + 155f, ty);
+                    float track = 7.5f;
+                    float totalW = 0f;
+                    float[] widths = new float[word.Length];
+                    for (int ci = 0; ci < word.Length; ci++)
+                    {
+                        widths[ci] = g.MeasureString(word[ci].ToString(), tf, 100, StringFormat.GenericTypographic).Width;
+                        totalW += widths[ci] + (ci < word.Length - 1 ? track : 0f);
+                    }
+                    float curX = cx - totalW * 0.5f;
+                    for (int ci = 0; ci < word.Length; ci++)
+                    {
+                        g.DrawString(word[ci].ToString(), tf, tb, curX, ty - 10f, StringFormat.GenericTypographic);
+                        curX += widths[ci] + track;
+                    }
+                    using (LinearGradientBrush lGrad = new LinearGradientBrush(
+                        new PointF(cx - totalW * 0.5f - 66f, ty),
+                        new PointF(cx - totalW * 0.5f - 14f, ty),
+                        Color.FromArgb(0, 255, 255, 255),
+                        Color.FromArgb((int)(90 * titleAlpha), 240, 245, 255)))
+                    using (Pen lp = new Pen(lGrad, 1f))
+                    {
+                        g.DrawLine(lp, cx - totalW * 0.5f - 66f, ty, cx - totalW * 0.5f - 14f, ty);
+                    }
+                    using (LinearGradientBrush rGrad = new LinearGradientBrush(
+                        new PointF(cx + totalW * 0.5f + 14f, ty),
+                        new PointF(cx + totalW * 0.5f + 66f, ty),
+                        Color.FromArgb((int)(90 * titleAlpha), 240, 245, 255),
+                        Color.FromArgb(0, 255, 255, 255)))
+                    using (Pen rp = new Pen(rGrad, 1f))
+                    {
+                        g.DrawLine(rp, cx + totalW * 0.5f + 14f, ty, cx + totalW * 0.5f + 66f, ty);
+                    }
                 }
-                using (Font tf = new Font("Segoe UI", 12.5f, FontStyle.Bold))
-                using (SolidBrush tb = new SolidBrush(Color.FromArgb((int)(242 * titleAlpha), 246, 252, 255)))
+                using (Font sfFont = new Font("Segoe UI", 7.6f, FontStyle.Regular))
+                using (SolidBrush sb = new SolidBrush(Color.FromArgb((int)(115 * titleAlpha), 210, 218, 232)))
                 using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
-                    g.DrawString("E Y E P L A Y E R", tf, tb, new RectangleF(cx - 120f, ty - 16f, 240f, 32f), sf);
-                }
-                using (Font sfFont = new Font("Segoe UI", 8f, FontStyle.Regular))
-                using (SolidBrush sb = new SolidBrush(Color.FromArgb((int)(120 * titleAlpha), 210, 220, 236)))
-                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                {
-                    g.DrawString("YOUTUBE  ·  SOUNDCLOUD", sfFont, sb, new RectangleF(cx - 140f, ty + 14f, 280f, 20f), sf);
+                    g.DrawString("YOUTUBE  ·  SOUNDCLOUD", sfFont, sb, new RectangleF(cx - 160f, ty + 14f, 320f, 18f), sf);
                 }
             }
         }
@@ -2366,12 +2406,21 @@ namespace FrostEyePlayer
                 MixCard card = cards[i];
                 bool hover = (i == _hoverListIdx);
 
-                using (GraphicsPath path = FrostPaintHelper.CreateRoundedPath(r, 11))
-                using (SolidBrush bg = new SolidBrush(Color.FromArgb((int)((hover ? 29 : 13) * alphaMul), 255, 255, 255)))
-                using (Pen pen = new Pen(Color.FromArgb((int)((hover ? 18 : 6) * alphaMul), 255, 255, 255), 1f))
+                using (GraphicsPath path = FrostPaintHelper.CreateRoundedPath(r, 12))
+                using (SolidBrush bg = new SolidBrush(Color.FromArgb((int)((hover ? 22 : 9) * alphaMul), 255, 255, 255)))
                 {
                     g.FillPath(bg, path);
-                    g.DrawPath(pen, path);
+                    if (hover)
+                    {
+                        using (Pen pen = new Pen(Color.FromArgb((int)(26 * alphaMul), 255, 255, 255), 1f))
+                        {
+                            g.DrawPath(pen, path);
+                        }
+                        using (SolidBrush bar = new SolidBrush(Color.FromArgb((int)(220 * alphaMul), accent)))
+                        {
+                            g.FillRectangle(bar, r.X + 4, r.Y + 14, 2, r.Height - 28);
+                        }
+                    }
                 }
 
                 string chip = "МИКС";
@@ -2381,14 +2430,21 @@ namespace FrostEyePlayer
                 else if (card.Category == "playlist") { chip = "ПЛЕЙЛИСТ"; chipCol = accent; }
                 else if (card.Category == "saved") { chip = "ИЗБРАННОЕ"; chipCol = gold; }
 
-                DrawTextFast(g, chip, _fontBadge, new Rectangle(r.X + 16, r.Y + 7, 130, 13),
-                    Color.FromArgb(txtA, chipCol), _sfLeft);
+                int chipW = Math.Max(42, (int)Math.Ceiling(g.MeasureString(chip, _fontBadge).Width) + 12);
+                Rectangle chipRect = new Rectangle(r.X + 16, r.Y + 8, chipW, 15);
+                using (GraphicsPath cp = FrostPaintHelper.CreateRoundedPath(chipRect, 5))
+                using (SolidBrush cb = new SolidBrush(Color.FromArgb((int)(24 * alphaMul), chipCol)))
+                {
+                    g.FillPath(cb, cp);
+                }
+                DrawTextFast(g, chip, _fontBadge, chipRect,
+                    Color.FromArgb(txtA, chipCol), _sfCenter);
 
-                DrawTextFast(g, card.Title, _fontTitle, new Rectangle(r.X + 16, r.Y + 21, r.Width - 54, 20),
+                DrawTextFast(g, card.Title, _fontTitle, new Rectangle(r.X + 16, r.Y + 25, r.Width - 54, 19),
                     Color.FromArgb(txtA, FrostPalette.TextPrimary), _sfLeft);
 
-                DrawTextFast(g, card.Subtitle, _fontSub, new Rectangle(r.X + 16, r.Y + 41, r.Width - 54, 16),
-                    Color.FromArgb(txtA, FrostPalette.TextSecondary), _sfLeft);
+                DrawTextFast(g, card.Subtitle, _fontSub, new Rectangle(r.X + 16, r.Y + 44, r.Width - 54, 15),
+                    Color.FromArgb((int)(txtA * 0.78f), FrostPalette.TextSecondary), _sfLeft);
 
                 if (card.Category != "local")
                 {
@@ -2631,11 +2687,13 @@ namespace FrostEyePlayer
 
                 // Floating Player Capsule
                 using (GraphicsPath dockPath = FrostPaintHelper.CreateRoundedPath(_dockRect, 22))
-                using (SolidBrush dockBg = new SolidBrush(FrostPalette.GlassCardBg(theme, (int)(226 * dockA))))
-                using (Pen dockBorder = new Pen(FrostPalette.GlassCardBorder((int)(24 * dockA)), 1f))
+                using (SolidBrush dockBg = new SolidBrush(FrostPalette.GlassCardBg(theme, (int)(236 * dockA))))
+                using (Pen dockBorder = new Pen(FrostPalette.GlassCardBorder((int)(28 * dockA)), 1f))
+                using (Pen dockTopSheen = new Pen(Color.FromArgb((int)(52 * dockA), 255, 255, 255), 1f))
                 {
                     g.FillPath(dockBg, dockPath);
                     g.DrawPath(dockBorder, dockPath);
+                    g.DrawLine(dockTopSheen, _dockRect.X + 22, _dockRect.Y + 1, _dockRect.Right - 22, _dockRect.Y + 1);
                 }
 
                 DrawHoverCircleIcon(g, _nowJamRect, VectorIconType.Snowflake, 13f, _hoverHit == HitNowJam, _isInfiniteMix, accent, dockA);
@@ -2662,7 +2720,22 @@ namespace FrostEyePlayer
 
                 DrawHoverCircleIcon(g, _prevRect, VectorIconType.Prev, 14f, _hoverHit == HitPrev, false, accent, dockA);
 
-                using (SolidBrush playBg = new SolidBrush(Color.FromArgb(dockTxtA, _hoverHit == HitPlay ? 255 : 238, _hoverHit == HitPlay ? 255 : 243, _hoverHit == HitPlay ? 255 : 250)))
+                if (_isPlaying && !_isPaused)
+                {
+                    Rectangle halo = _playRect;
+                    halo.Inflate(7, 7);
+                    using (GraphicsPath hp = new GraphicsPath())
+                    {
+                        hp.AddEllipse(halo);
+                        using (PathGradientBrush hpg = new PathGradientBrush(hp))
+                        {
+                            hpg.CenterColor = Color.FromArgb((int)(62 * dockA), accent);
+                            hpg.SurroundColors = new Color[] { Color.FromArgb(0, accent) };
+                            g.FillEllipse(hpg, halo);
+                        }
+                    }
+                }
+                using (SolidBrush playBg = new SolidBrush(Color.FromArgb(dockTxtA, _hoverHit == HitPlay ? 255 : 244, _hoverHit == HitPlay ? 255 : 247, _hoverHit == HitPlay ? 255 : 252)))
                 {
                     g.FillEllipse(playBg, _playRect);
                 }
@@ -3271,24 +3344,31 @@ namespace FrostEyePlayer
 
         private void DrawToast(Graphics g, string theme, Color accent)
         {
-            int tw = Math.Min(440, Math.Max(220, (int)Math.Ceiling(g.MeasureString(_toastText, _fontSub, 1024, _sfMarquee).Width) + 48));
+            int tw = Math.Min(440, Math.Max(200, (int)Math.Ceiling(g.MeasureString(_toastText, _fontSub, 1024, _sfMarquee).Width) + 46));
             int cx = _stageRect.X + _stageRect.Width / 2;
-            int ty = _dockRect.Top - 42;
-            if (_fxPopoverOpen || _sleepPopoverOpen) ty -= 64;
-            int slideY = (int)Math.Round((1.0f - _toastAlpha) * 14.0f);
-            Rectangle tr = new Rectangle(cx - tw / 2, ty + slideY, tw, 30);
-            int a = (int)(225 * _toastAlpha);
+            int tx = cx - tw / 2;
+            if (_miniBtnRect.Left > _stageRect.X + 180 && tx + tw > _miniBtnRect.Left - 14)
+            {
+                tx = Math.Max(_stageRect.X + 14, _miniBtnRect.Left - 14 - tw);
+            }
+            // Anchor cleanly at top-center of right stage so toast NEVER overlaps track title/artist!
+            int ty = 18;
+            int slideY = (int)Math.Round((1.0f - _toastAlpha) * -12.0f);
+            Rectangle tr = new Rectangle(tx, ty + slideY, tw, 30);
+            int a = (int)(232 * _toastAlpha);
             using (GraphicsPath tp = FrostPaintHelper.CreateRoundedPath(tr, 15))
             using (SolidBrush tb = new SolidBrush(FrostPalette.GlassCardBg(theme, a)))
-            using (Pen tpen = new Pen(Color.FromArgb((int)(55 * _toastAlpha), 255, 255, 255), 1f))
+            using (Pen tpen = new Pen(Color.FromArgb((int)(42 * _toastAlpha), 255, 255, 255), 1f))
             {
                 g.FillPath(tb, tp);
                 g.DrawPath(tpen, tp);
             }
             Color ic = _toastError ? Color.FromArgb(248, 113, 113) : accent;
-            VectorIcons.Draw(g, _toastError ? VectorIconType.ClearX : VectorIconType.Snowflake,
-                new RectangleF(tr.X + 12, tr.Y + 9, 12, 12), Color.FromArgb((int)(255 * _toastAlpha), ic), 1.5f);
-            DrawTextFast(g, _toastText, _fontSub, new Rectangle(tr.X + 28, tr.Y, tr.Width - 36, tr.Height),
+            using (SolidBrush dot = new SolidBrush(Color.FromArgb((int)(255 * _toastAlpha), ic)))
+            {
+                g.FillEllipse(dot, tr.X + 13, tr.Y + 12, 6, 6);
+            }
+            DrawTextFast(g, _toastText, _fontSub, new Rectangle(tr.X + 26, tr.Y, tr.Width - 36, tr.Height),
                 Color.FromArgb((int)(255 * _toastAlpha), FrostPalette.TextPrimary), _sfLeft);
         }
 
@@ -6421,7 +6501,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.3.0)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.3.1)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -6490,7 +6570,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.3.0";
+            const string currentVersion = "1.3.1";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
