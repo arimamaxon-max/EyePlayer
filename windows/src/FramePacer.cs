@@ -180,10 +180,23 @@ namespace FrostEyePlayer
                 double minFrameMs = _ecoMode ? 33.0 : (1000.0 / Math.Max(60, _monitorRefreshHz));
                 double nowMs = _clock.Elapsed.TotalMilliseconds;
                 double elapsed = nowMs - lastPostMs;
-                if (hr != 0 || elapsed < (minFrameMs - 0.8))
+                if (hr != 0)
                 {
-                    int sleepMs = Math.Max(1, (int)Math.Floor(minFrameMs - elapsed));
+                    if (elapsed < (minFrameMs - 0.5))
+                    {
+                        int sleepMs = Math.Max(1, (int)Math.Floor(minFrameMs - elapsed));
+                        Thread.Sleep(sleepMs);
+                    }
+                }
+                else if (_ecoMode && elapsed < 32.0)
+                {
+                    int sleepMs = Math.Max(1, (int)Math.Floor(33.0 - elapsed));
                     Thread.Sleep(sleepMs);
+                }
+                else if (elapsed < (minFrameMs * 0.55))
+                {
+                    // Guard only against spurious double DWM wakeups; never oversleep past native Hz!
+                    continue;
                 }
 
                 if (_disposing || !_activeGate.IsSet) continue;
