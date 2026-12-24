@@ -62,6 +62,8 @@ namespace FrostEyePlayer
         private float _blinkTimer = 3.2f;
         private float _blinkProgress = -1.0f;
         private float _lastBlinkAge = 10.0f;
+        private bool _doubleBlinkPending = false;
+        private float _bassRipple = 0.0f;
 
         private float _idleTimer = 0.0f;
         private float _saccadeTimer = 0.0f;
@@ -191,15 +193,16 @@ namespace FrostEyePlayer
             _cellHash = new float[_gridCols * _gridRows];
 
             float aspect = (float)width / (float)height;
+            // Compact museum-sculpture scale (~68% of legacy size) with generous negative space
             for (int gx = 0; gx < _gridCols; gx++)
             {
                 float nx = (((gx + 0.5f) / _gridCols) * 2.0f - 1.0f) * aspect;
-                _colEx[gx] = nx * 0.72f;
+                _colEx[gx] = nx * 1.06f;
             }
             for (int gy = 0; gy < _gridRows; gy++)
             {
                 float ny = ((gy + 0.5f) / _gridRows) * 2.0f - 1.0f;
-                _rowEy[gy] = ny * 1.05f;
+                _rowEy[gy] = ny * 1.54f;
             }
 
             for (int gy = 0; gy < _gridRows; gy++)
@@ -308,10 +311,13 @@ namespace FrostEyePlayer
             {
                 TriggerGlitch(0.90f);
             }
-            if (isPlaying && audioEnergy > 0.66f && (_time - _glitchBurstTime) > 1.15f)
+            if (isPlaying && audioEnergy > 0.58f && (_time - _glitchBurstTime) > 0.95f)
             {
                 TriggerGlitch(0.55f + audioEnergy * 0.45f);
             }
+            // Flowing radial energy ripple inside the iris driven by bass + smooth ambient breathing
+            float rippleTarget = isPlaying ? Math.Max(0.18f, audioEnergy * 1.15f) : 0.08f;
+            _bassRipple += (rippleTarget - _bassRipple) * (1.0f - (float)Math.Exp(-6.5 * dt));
 
             float cursorDist = (float)Math.Sqrt(targetX * targetX + targetY * targetY);
             float threat = Clamp(1.0f - cursorDist * 1.35f, 0.0f, 1.0f);
@@ -339,13 +345,22 @@ namespace FrostEyePlayer
             if (_blinkTimer <= 0.0f && _blinkProgress < 0.0f && wakeProgress >= 1.0f)
             {
                 _blinkProgress = 0.0f;
-                _blinkTimer = 3.0f + (float)_rng.NextDouble() * 4.2f;
+                if (_doubleBlinkPending)
+                {
+                    _doubleBlinkPending = false;
+                    _blinkTimer = 3.2f + (float)_rng.NextDouble() * 4.4f;
+                }
+                else
+                {
+                    _doubleBlinkPending = _rng.NextDouble() < 0.24;
+                    _blinkTimer = _doubleBlinkPending ? 0.14f : (2.8f + (float)_rng.NextDouble() * 4.0f);
+                }
             }
 
             float autoBlink = 1.0f;
             if (_blinkProgress >= 0.0f)
             {
-                _blinkProgress += dt * 4.9f;
+                _blinkProgress += dt * 5.2f;
                 if (_blinkProgress >= 1.0f)
                 {
                     _blinkProgress = -1.0f;
@@ -358,8 +373,11 @@ namespace FrostEyePlayer
                 }
             }
 
+            // Expressive breathing lid + subtle micro-squint on heavy bass drops
+            float breathLid = 1.0f + 0.028f * (float)Math.Sin(_time * 1.05f);
+            float bassSquint = isPlaying ? (Math.Max(0.0f, audioEnergy - 0.50f) * 0.18f) : 0.0f;
             float downLidDrop = Math.Max(0.0f, _pitch) * 0.12f;
-            _lidOpen = Math.Max(0.02f, wakeOpen * autoBlink * (1.0f - downLidDrop));
+            _lidOpen = Math.Max(0.02f, wakeOpen * autoBlink * breathLid * (1.0f - downLidDrop - bassSquint));
         }
 
         private float ComputeGlitchStrength(float audioEnergy, bool isPlaying)
@@ -383,8 +401,8 @@ namespace FrostEyePlayer
             const float invRadius = 1.0f / eyeRadius;
 
             float aspect = (float)_bufWidth / (float)_bufHeight;
-            float offsetEx = (centerXNorm * 2.0f - 1.0f) * aspect * 0.72f;
-            float offsetEy = (centerYNorm * 2.0f - 1.0f) * 1.05f;
+            float offsetEx = (centerXNorm * 2.0f - 1.0f) * aspect * 1.06f;
+            float offsetEy = (centerYNorm * 2.0f - 1.0f) * 1.54f;
 
             float cosY = (float)Math.Cos(_yaw);
             float sinY = (float)Math.Sin(_yaw);
@@ -497,15 +515,23 @@ namespace FrostEyePlayer
                         }
                         else if (rad < limbWobble)
                         {
-                            // Rich yet velvety fibrous iris (softer rays, dreamy glow)
+                            // Jewel-like living iris with counter-rotating filaments & radial energy ripple!
                             float t = (rad - pupWobble) / Math.Max(0.02f, limbWobble - pupWobble);
-                            float fibers = 0.66f
-                                + 0.16f * (float)Math.Sin(ang * 28.0f + t * 4.5f)
-                                + 0.10f * (float)Math.Sin(ang * 53.0f - t * 9.0f + 1.3f)
-                                + 0.08f * (float)Math.Cos(ang * 13.0f + _time * 0.45f);
-                            float collarette = (float)Math.Exp(-((t - 0.34f) * (t - 0.34f)) * 18.0f);
-                            float limbalRing = 1.0f - Clamp((t - 0.76f) / 0.24f, 0.0f, 1.0f) * 0.68f;
-                            float irisShade = Clamp((0.34f + fibers * 0.50f + collarette * 0.28f) * limbalRing * light * upperLidCast * lidShadow * glowBoost + grain * 0.65f, 0.06f, 1.12f);
+                            float swirlSpeed = isPlaying ? (0.85f + _bassRipple * 1.35f) : 0.38f;
+                            float fibers = 0.62f
+                                + 0.18f * (float)Math.Sin(ang * 24.0f + t * 5.0f + _time * swirlSpeed)
+                                + 0.12f * (float)Math.Sin(ang * 44.0f - t * 8.5f - _time * swirlSpeed * 0.72f + 1.3f)
+                                + 0.09f * (float)Math.Cos(ang * 14.0f + _time * 0.65f);
+                            // Traveling radial bass shock-ring rippling pupil -> limbus
+                            float wavePos = (float)((_time * (isPlaying ? 1.05f : 0.38f)) % 1.0);
+                            float energyWave = (float)Math.Exp(-((t - wavePos) * (t - wavePos)) * 22.0f) * (isPlaying ? (0.28f + _bassRipple * 0.42f) : 0.12f);
+                            // Glowing inner collarette breathing smoothly
+                            float colPos = 0.32f + 0.03f * (float)Math.Sin(_time * 1.6f);
+                            float collarette = (float)Math.Exp(-((t - colPos) * (t - colPos)) * 18.0f);
+                            float limbalRing = 1.0f - Clamp((t - 0.78f) / 0.22f, 0.0f, 1.0f) * 0.66f;
+                            // Subtle bright limbal rim glow for sculptural jewel depth
+                            float limbalRim = (float)Math.Exp(-((t - 0.80f) * (t - 0.80f)) * 90.0f) * 0.18f;
+                            float irisShade = Clamp((0.36f + fibers * 0.48f + collarette * 0.28f + energyWave + limbalRim) * limbalRing * light * upperLidCast * lidShadow * glowBoost + grain * 0.55f, 0.06f, 1.22f);
 
                             if (themeMode == ThemeCrimson)
                             {
@@ -560,6 +586,11 @@ namespace FrostEyePlayer
                             lum = Clamp(sclShade * 0.92f + reflection * 0.7f, 0.04f, 1.0f);
                         }
 
+                        // Soft lower crescent rim catchlight adds crystalline wet-lens realism
+                        float cRimDot = Clamp(0.18f * (sx - _yaw * 0.25f) - 0.72f * (sy - _pitch * 0.20f) + 0.67f * sz, 0.0f, 1.0f);
+                        float lowerCrescent = (rad < limbWobble * 1.04f && rad > pupWobble * 0.90f) ? (float)Math.Pow(cRimDot, 22.0) * 0.22f : 0.0f;
+                        reflection = Math.Min(1.0f, reflection + lowerCrescent);
+
                         // Velvet Gaussian-feathered halftone dot with calm, glare-free sclera contrast
                         float dotLum = (float)Math.Pow(Clamp(lum, 0f, 1f), 0.88);
                         int glyphIdx = (int)(dotLum * (RampCount - 1) + 0.5f);
@@ -594,9 +625,10 @@ namespace FrostEyePlayer
                             // Closed eyelid seam line during blink
                             float closedSeam = (_lidOpen < 0.15f && lidCurve > 0.0f && Math.Abs(ey - seamY) < 0.035f) ? 0.12f : 1.0f;
 
-                            // Subtle drifting ASCII skin texture
-                            float skinWave = 0.5f + 0.5f * (float)Math.Sin(ex * 7.5f + ey * 9.0f + _time * 0.35f);
-                            float skinLum = Clamp((env * (0.28f + skinWave * 0.14f) + rimHighlight * env) * creaseShadow * closedSeam + (hash - 0.5f) * 0.06f, 0.0f, 0.72f);
+                            // Delicate luminous orbital fade (tighter footprint for clean negative space)
+                            float skinWave = 0.5f + 0.5f * (float)Math.Sin(ex * 7.5f + ey * 9.0f + _time * 0.42f);
+                            float lidPulse = isPlaying ? (1.0f + _bassRipple * 0.14f) : 1.0f;
+                            float skinLum = Clamp((env * (0.24f + skinWave * 0.12f) + rimHighlight * env * 1.08f * lidPulse) * creaseShadow * closedSeam + (hash - 0.5f) * 0.04f, 0.0f, 0.68f);
 
                             if (skinLum > 0.040f)
                             {

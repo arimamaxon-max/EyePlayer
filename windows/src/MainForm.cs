@@ -1911,7 +1911,7 @@ namespace FrostEyePlayer
             if (_auraBmp != null && _auraKeyArgb == argb && _auraKeyAlpha == alphaBucket) return;
             if (_auraBmp == null)
             {
-                _auraBmp = new Bitmap(500, 350, PixelFormat.Format32bppPArgb);
+                _auraBmp = new Bitmap(380, 260, PixelFormat.Format32bppPArgb);
             }
             _auraKeyArgb = argb;
             _auraKeyAlpha = alphaBucket;
@@ -1920,12 +1920,12 @@ namespace FrostEyePlayer
             {
                 ag.SmoothingMode = SmoothingMode.HighSpeed;
                 ag.Clear(Color.Transparent);
-                gp.AddEllipse(0, 0, 500, 350);
+                gp.AddEllipse(0, 0, 380, 260);
                 using (PathGradientBrush pgb = new PathGradientBrush(gp))
                 {
                     pgb.CenterColor = Color.FromArgb(alphaBucket, accent.R, accent.G, accent.B);
                     pgb.SurroundColors = new Color[] { Color.FromArgb(0, accent.R, accent.G, accent.B) };
-                    ag.FillEllipse(pgb, 0, 0, 500, 350);
+                    ag.FillEllipse(pgb, 0, 0, 380, 260);
                 }
             }
         }
@@ -1933,9 +1933,9 @@ namespace FrostEyePlayer
         private void DrawEyeStageAura(Graphics g, Color accent)
         {
             int auraAlpha = (_isPlaying && !_isPaused)
-                ? Math.Min(56, 20 + (int)(_audioMeter.BassPulse * 28f + _audioMeter.Level * 10f))
-                : 14;
-            if (_settings.Theme == "chameleon") auraAlpha = Math.Max(40, auraAlpha);
+                ? Math.Min(68, 28 + (int)(_audioMeter.BassPulse * 32f + _audioMeter.Level * 12f))
+                : 20;
+            if (_settings.Theme == "chameleon") auraAlpha = Math.Max(46, auraAlpha);
             int alphaBucket = ((auraAlpha + 2) / 4) * 4;
             if (alphaBucket < 4) alphaBucket = 4;
 
@@ -1944,20 +1944,83 @@ namespace FrostEyePlayer
 
             int cx = (int)(Lerp(0.50f, 0.70f, _panelOpenAmt * _panelIntro) * ClientSize.Width);
             int cy = (int)(0.40f * ClientSize.Height);
-            // Zero scaling, zero ColorMatrix -> ~0.2 ms blit instead of 9.10 ms CPU hit!
-            g.DrawImageUnscaled(_auraBmp, cx - 250, cy - 175);
+            g.DrawImageUnscaled(_auraBmp, cx - 190, cy - 130);
         }
 
         private void DrawEyeWaveVisualizer(Graphics g, Color accent)
         {
             float cx = Lerp(0.50f, 0.70f, _panelOpenAmt * _panelIntro) * ClientSize.Width;
             float cy = 0.40f * ClientSize.Height;
-            float baseRx = Math.Min(235f, Math.Max(148f, _stageRect.Width * 0.36f));
+            float baseRx = Math.Min(178f, Math.Max(126f, _stageRect.Width * 0.28f));
             float baseRy = baseRx * 0.68f;
             float phase = _audioMeter.Phase;
             bool active = _isPlaying && !_isPaused;
-            float ampScale = active ? (1.0f + _audioMeter.Level * 0.85f) : 0.18f;
+            float ampScale = active ? (1.0f + _audioMeter.Level * 0.90f) : 0.22f;
 
+            // 1. Luxury counter-rotating optical reticle arcs hugging the compact eye
+            float rotBase = _ambientTime * (active ? (0.42f + _audioMeter.Level * 0.55f) : 0.16f);
+            float orbitR = baseRx * 0.88f + (active ? _audioMeter.BassPulse * 10f : 0f);
+            int arcA = (int)((active ? Math.Min(115, 42 + (int)(_audioMeter.Level * 60f)) : 28) * _swEyeVisAmt);
+            if (arcA > 2)
+            {
+                using (Pen arcPen = new Pen(Color.FromArgb(arcA, accent), 1.15f))
+                using (Pen finePen = new Pen(Color.FromArgb(Math.Max(1, arcA / 2), 240, 245, 255), 0.9f))
+                {
+                    arcPen.StartCap = LineCap.Round;
+                    arcPen.EndCap = LineCap.Round;
+                    RectangleF or1 = new RectangleF(cx - orbitR, cy - orbitR, orbitR * 2f, orbitR * 2f);
+                    float d1 = (float)(rotBase * 57.2958);
+                    g.DrawArc(arcPen, or1, d1, 52f);
+                    g.DrawArc(arcPen, or1, d1 + 180f, 52f);
+
+                    float orbitR2 = orbitR * 1.11f;
+                    RectangleF or2 = new RectangleF(cx - orbitR2, cy - orbitR2, orbitR2 * 2f, orbitR2 * 2f);
+                    float d2 = (float)(-rotBase * 0.68f * 57.2958);
+                    g.DrawArc(finePen, or2, d2 + 30f, 34f);
+                    g.DrawArc(finePen, or2, d2 + 210f, 34f);
+
+                    // Orbiting luminous micro-beads anchored cleanly to outer optical ring
+                    using (SolidBrush bead = new SolidBrush(Color.FromArgb(Math.Min(230, arcA * 2), accent)))
+                    {
+                        for (int k = 0; k < 2; k++)
+                        {
+                            double ba = rotBase + k * Math.PI;
+                            float bx = cx + (float)Math.Cos(ba) * orbitR;
+                            float by = cy + (float)Math.Sin(ba) * orbitR;
+                            float br = active ? (2.0f + _audioMeter.BassPulse * 1.4f) : 1.7f;
+                            g.FillEllipse(bead, bx - br, by - br, br * 2f, br * 2f);
+                        }
+                    }
+                }
+            }
+
+            // 2. Delicate radial audio equalizer ticks on left/right optical flanks
+            int tickCount = 12;
+            int tickA = (int)((active ? Math.Min(150, 50 + (int)(_audioMeter.Level * 85f)) : 24) * _swEyeVisAmt);
+            if (tickA > 3)
+            {
+                using (Pen tp = new Pen(Color.FromArgb(tickA, accent), 1.35f))
+                {
+                    tp.StartCap = LineCap.Round;
+                    tp.EndCap = LineCap.Round;
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        for (int j = 0; j < tickCount; j++)
+                        {
+                            float u = (j / (float)(tickCount - 1)) * 2f - 1f;
+                            double a = (side == 1 ? 0.0 : Math.PI) + u * 0.56;
+                            float band = _audioMeter.GetBand(Math.Min(4, Math.Abs((int)(u * 4.99f))));
+                            float rIn = orbitR * 1.07f;
+                            float len = 3f + (active ? (band * 18f + _audioMeter.BassPulse * 6f) : 2.5f) * (1f - Math.Abs(u) * 0.45f);
+                            float ca = (float)Math.Cos(a);
+                            float sa = (float)Math.Sin(a);
+                            g.DrawLine(tp, cx + ca * rIn, cy + sa * rIn, cx + ca * (rIn + len), cy + sa * (rIn + len));
+                        }
+                    }
+                }
+            }
+
+            // 3. Organic bass-breathing closed waveform ring around the eye
             for (int i = 0; i < VisSegCount; i++)
             {
                 float t = (float)(i * (2.0 * Math.PI) / VisSegCount);
@@ -1967,20 +2030,20 @@ namespace FrostEyePlayer
                 float angleFold = Math.Abs((float)Math.Sin(t * 2.5f));
                 int bandIdx = Math.Min(4, (int)(angleFold * 4.99f));
                 float bandVal = _audioMeter.GetBand(bandIdx);
-                float wave1 = (float)Math.Sin(t * 5.0f + phase * 3.8f) * 3.5f;
-                float wave2 = (float)Math.Cos(t * 3.0f - phase * 2.6f) * 2.5f;
-                float disp = (bandVal * 26.0f + _audioMeter.BassPulse * 12.0f + wave1 + wave2) * ampScale * _swEyeVisAmt;
+                float wave1 = (float)Math.Sin(t * 5.0f + phase * 3.8f) * 2.8f;
+                float wave2 = (float)Math.Cos(t * 3.0f - phase * 2.6f) * 2.0f;
+                float disp = (bandVal * 20.0f + _audioMeter.BassPulse * 10.0f + wave1 + wave2) * ampScale * _swEyeVisAmt;
 
                 _visOuterPts[i] = new PointF(cx + cos * (baseRx + disp), cy + sin * (baseRy + disp * 0.85f));
-                float innerDisp = disp * 0.45f;
+                float innerDisp = disp * 0.42f;
                 _visInnerPts[i] = new PointF(cx + cos * (baseRx * 0.90f - innerDisp), cy + sin * (baseRy * 0.90f - innerDisp * 0.82f));
             }
 
-            int outerAlpha = active ? Math.Min(135, 38 + (int)(_audioMeter.Level * 85f)) : 22;
-            int innerAlpha = active ? Math.Min(75, 18 + (int)(_audioMeter.BassPulse * 48f)) : 12;
+            int outerAlpha = active ? Math.Min(120, 32 + (int)(_audioMeter.Level * 76f)) : 18;
+            int innerAlpha = active ? Math.Min(65, 16 + (int)(_audioMeter.BassPulse * 42f)) : 10;
 
-            using (Pen outerPen = new Pen(Color.FromArgb((int)(outerAlpha * _swEyeVisAmt), accent), 1.65f))
-            using (Pen innerPen = new Pen(Color.FromArgb((int)(innerAlpha * _swEyeVisAmt), accent), 1.05f))
+            using (Pen outerPen = new Pen(Color.FromArgb((int)(outerAlpha * _swEyeVisAmt), accent), 1.35f))
+            using (Pen innerPen = new Pen(Color.FromArgb((int)(innerAlpha * _swEyeVisAmt), accent), 0.95f))
             {
                 g.DrawClosedCurve(outerPen, _visOuterPts, 0.45f, FillMode.Alternate);
                 g.DrawClosedCurve(innerPen, _visInnerPts, 0.45f, FillMode.Alternate);
@@ -6652,7 +6715,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.3.8)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.3.9)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -6721,7 +6784,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.3.8";
+            const string currentVersion = "1.3.9";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
