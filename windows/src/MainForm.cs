@@ -257,6 +257,9 @@ namespace FrostEyePlayer
         private readonly List<TrackItem> _offlineTracks = new List<TrackItem>();
         private readonly HashSet<string> _downloadingVideoIds = new HashSet<string>(StringComparer.Ordinal);
         private Bitmap _brandLogo = null;
+        private Bitmap _handLeftBmp = null;
+        private Bitmap _handRightBmp = null;
+        private float _ambientTime = 0f;
         private DateTime _lastYtFavSyncUtc = DateTime.MinValue;
         private bool _ytFavSyncRunning = false;
         private bool _lyricsOpen = false;
@@ -594,15 +597,18 @@ namespace FrostEyePlayer
 
             try
             {
-                using (System.IO.Stream logoStream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("FrostEyePlayer.eyeplayer_logo.png"))
+                System.Reflection.Assembly asm = System.Reflection.Assembly.GetExecutingAssembly();
+                using (System.IO.Stream logoStream = asm.GetManifestResourceStream("FrostEyePlayer.eyeplayer_logo.png"))
                 {
-                    if (logoStream != null)
-                    {
-                        using (Image raw = Image.FromStream(logoStream))
-                        {
-                            _brandLogo = new Bitmap(raw);
-                        }
-                    }
+                    if (logoStream != null) { using (Image raw = Image.FromStream(logoStream)) { _brandLogo = new Bitmap(raw); } }
+                }
+                using (System.IO.Stream hl = asm.GetManifestResourceStream("FrostEyePlayer.hand_left.png"))
+                {
+                    if (hl != null) { using (Image raw = Image.FromStream(hl)) { _handLeftBmp = new Bitmap(raw); } }
+                }
+                using (System.IO.Stream hr = asm.GetManifestResourceStream("FrostEyePlayer.hand_right.png"))
+                {
+                    if (hr != null) { using (Image raw = Image.FromStream(hr)) { _handRightBmp = new Bitmap(raw); } }
                 }
             }
             catch { }
@@ -1304,27 +1310,28 @@ namespace FrostEyePlayer
                 return animating || activeAudio || _isBuffering;
             }
 
+            _ambientTime += dt;
             if (_startupFade < 1.0f)
             {
-                float t = Clamp01(_startupElapsed / 0.22f);
+                float t = Clamp01(_startupElapsed / 0.20f);
                 _startupFade = EaseOutCubic(t);
                 Opacity = Math.Max(0.05, _startupFade);
                 animating = true;
             }
-            if (_startupElapsed < 1.62f)
+            if (_startupElapsed < 2.48f && _settings.ShowStartupIntro && _settings.AnimationMode != "off")
             {
                 animating = true;
             }
             if (_panelIntro < 1.0f)
             {
-                float t = Clamp01((_startupElapsed - 1.02f) / 0.50f);
+                float t = Clamp01((_startupElapsed - 1.78f) / 0.52f);
                 _panelIntro = t <= 0f ? 0f : EaseOutCubic(t);
                 _layoutDirty = true;
                 animating = true;
             }
             if (_dockIntro < 1.0f)
             {
-                float t = Clamp01((_startupElapsed - 1.12f) / 0.50f);
+                float t = Clamp01((_startupElapsed - 1.88f) / 0.52f);
                 _dockIntro = t <= 0f ? 0f : EaseOutCubic(t);
                 _layoutDirty = true;
                 animating = true;
@@ -1560,6 +1567,10 @@ namespace FrostEyePlayer
                 }
 
                 DrawEyeStageAura(g, accent);
+                if (_settings.AnimationMode != "off")
+                {
+                    DrawAmbientStardust(g, accent);
+                }
                 if (_settings.EyeVisualizer && _swEyeVisAmt > 0.05f)
                 {
                     DrawEyeWaveVisualizer(g, accent);
@@ -1591,7 +1602,7 @@ namespace FrostEyePlayer
                     DrawSettingsOverlay(g, theme, accent);
                 }
 
-                if (_startupElapsed < 1.56f && !_startMinimized && _settings.AnimationMode != "off" && _settings.ShowStartupIntro)
+                if (_startupElapsed < 2.42f && !_startMinimized && _settings.AnimationMode != "off" && _settings.ShowStartupIntro)
                 {
                     DrawStartupIntroOverlay(g, accent);
                 }
@@ -1607,6 +1618,31 @@ namespace FrostEyePlayer
             }
         }
 
+        private void DrawAmbientStardust(Graphics g, Color accent)
+        {
+            int w = ClientSize.Width;
+            int h = ClientSize.Height;
+            if (w <= 0 || h <= 0) return;
+            float t = _ambientTime;
+            using (SolidBrush sb = new SolidBrush(Color.White))
+            {
+                for (int i = 0; i < 24; i++)
+                {
+                    float seed = i * 1.6180339f;
+                    float xBase = ((seed * 347.3f) % 1f);
+                    float yBase = ((seed * 619.7f) % 1f);
+                    float speed = 0.008f + (i % 5) * 0.003f;
+                    float px = (float)((xBase + Math.Sin(t * 0.35 + seed * 6.0) * 0.018) * w);
+                    float py = (float)(((yBase - t * speed) % 1.0 + 1.0) % 1.0 * h);
+                    float pulse = 0.5f + 0.5f * (float)Math.Sin(t * (0.9f + (i % 4) * 0.3f) + seed * 9.0);
+                    int alpha = (int)(16 + pulse * 44);
+                    float r = 0.9f + (i % 3) * 0.55f;
+                    sb.Color = (i % 4 == 0) ? Color.FromArgb(alpha, accent) : Color.FromArgb(alpha, 238, 242, 248);
+                    g.FillEllipse(sb, px - r, py - r, r * 2f, r * 2f);
+                }
+            }
+        }
+
         private void DrawStartupIntroOverlay(Graphics g, Color accent)
         {
             float t = _startupElapsed;
@@ -1614,52 +1650,132 @@ namespace FrostEyePlayer
             int h = ClientSize.Height;
             if (w <= 0 || h <= 0) return;
 
-            float exitT = Clamp01((t - 1.00f) / 0.56f);
+            float exitT = Clamp01((t - 1.72f) / 0.68f);
             float exitEase = exitT * exitT * (3f - 2f * exitT);
             float overlayAlpha = 1f - exitEase;
             if (overlayAlpha <= 0.01f) return;
 
-            int bgA = (int)(255 * overlayAlpha);
-            using (SolidBrush bg = new SolidBrush(Color.FromArgb(bgA, 4, 6, 11)))
+            // Pitch velvet-black canvas matching the Creation of Adam aesthetic
+            using (SolidBrush bg = new SolidBrush(Color.FromArgb((int)(255 * overlayAlpha), 2, 2, 4)))
             {
                 g.FillRectangle(bg, 0, 0, w, h);
             }
 
             float cx = w * 0.5f;
-            float cy = h * 0.48f;
+            float cy = h * 0.47f;
 
-            // Soft radial studio aura expanding gently behind the icon
-            float auraScale = 0.70f + 0.55f * EaseOutCubic(Clamp01(t / 1.1f)) + exitEase * 0.35f;
-            float auraR = 210f * auraScale;
+            // Subtle monochrome ambient glow between the fingertips
+            float sparkReady = EaseOutCubic(Clamp01((t - 0.38f) / 0.65f));
+            float auraR = (160f + sparkReady * 110f + exitEase * 90f);
             using (GraphicsPath ap = new GraphicsPath())
             {
                 ap.AddEllipse(cx - auraR, cy - auraR, auraR * 2f, auraR * 2f);
                 using (PathGradientBrush pgb = new PathGradientBrush(ap))
                 {
-                    pgb.CenterColor = Color.FromArgb((int)(68 * overlayAlpha), accent);
-                    pgb.SurroundColors = new Color[] { Color.FromArgb(0, accent) };
+                    pgb.CenterColor = Color.FromArgb((int)(62 * sparkReady * overlayAlpha), 228, 238, 255);
+                    pgb.SurroundColors = new Color[] { Color.FromArgb(0, 0, 0, 0) };
                     g.FillEllipse(pgb, cx - auraR, cy - auraR, auraR * 2f, auraR * 2f);
                 }
             }
 
-            // Expanding luminous pulse ring (Apple AirDrop / Siri style)
-            float ringT = Clamp01((t - 0.22f) / 0.85f);
-            if (ringT > 0.01f && ringT < 1f)
+            // Drifting stardust + spark burst right between the fingertips
+            using (SolidBrush pb = new SolidBrush(Color.White))
             {
-                float ringEase = EaseOutCubic(ringT);
-                float rr = 48f + ringEase * 115f;
-                int ringA = (int)((1f - ringT) * (1f - ringT) * 145f * overlayAlpha);
-                if (ringA > 1)
+                for (int i = 0; i < 44; i++)
                 {
-                    using (Pen rp = new Pen(Color.FromArgb(ringA, accent), 2.2f * (1f - ringT * 0.5f)))
+                    float seed = i * 2.3999632f;
+                    float ang = seed + (i % 2 == 0 ? 0.12f : -0.12f) * t;
+                    if (i < 22)
                     {
-                        g.DrawEllipse(rp, cx - rr, cy - rr, rr * 2f, rr * 2f);
+                        // Ambient dust floating gracefully inward
+                        float pNorm = ((t * 0.18f + i / 22f) % 1f);
+                        float dist = (1f - pNorm) * Math.Min(w, h) * 0.44f + 36f;
+                        float px = cx + (float)Math.Cos(ang) * dist * 1.35f;
+                        float py = cy + (float)Math.Sin(ang) * dist * 0.58f;
+                        int pa = (int)(Math.Sin(pNorm * Math.PI) * 145f * overlayAlpha);
+                        if (pa > 2)
+                        {
+                            float pr = 1.0f + (i % 3) * 0.55f;
+                            pb.Color = Color.FromArgb(pa, 240, 244, 255);
+                            g.FillEllipse(pb, px - pr, py - pr, pr * 2f, pr * 2f);
+                        }
+                    }
+                    else
+                    {
+                        // Radial spark burst erupting between the fingertips as the icon awakens
+                        float bt = Clamp01((t - 0.44f) / 1.15f);
+                        if (bt > 0.01f && bt < 1f)
+                        {
+                            float bEase = EaseOutCubic(bt);
+                            float bDist = 28f + bEase * (78f + (i % 5) * 28f);
+                            float px = cx + (float)Math.Cos(ang) * bDist * 1.25f;
+                            float py = cy + (float)Math.Sin(ang) * bDist * 0.85f;
+                            int ba = (int)((1f - bt) * (1f - bt) * 230f * overlayAlpha);
+                            if (ba > 2)
+                            {
+                                float br = (1.2f + (i % 3) * 0.65f) * (1f - bt * 0.4f);
+                                pb.Color = (i % 4 == 0) ? Color.FromArgb(ba, accent) : Color.FromArgb(ba, 255, 255, 255);
+                                g.FillEllipse(pb, px - br, py - br, br * 2f, br * 2f);
+                            }
+                        }
                     }
                 }
             }
 
-            // Sculpted Apple-glass EyePlayer icon with spring settle + exit zoom
-            float iconT = Clamp01((t - 0.05f) / 0.56f);
+            // Dual concentric silver/frost creation rings between the fingertips
+            for (int rIdx = 0; rIdx < 2; rIdx++)
+            {
+                float rt = Clamp01((t - 0.46f - rIdx * 0.18f) / 0.96f);
+                if (rt > 0.01f && rt < 1f)
+                {
+                    float re = EaseOutCubic(rt);
+                    float rr = 34f + re * (112f + rIdx * 28f);
+                    int ra = (int)((1f - rt) * (1f - rt) * 120f * overlayAlpha);
+                    if (ra > 2)
+                    {
+                        Color rc = rIdx == 0 ? Color.FromArgb(ra, 240, 246, 255) : Color.FromArgb(ra, accent);
+                        using (Pen rp = new Pen(rc, (1.8f - rt * 0.9f)))
+                        {
+                            g.DrawEllipse(rp, cx - rr, cy - rr, rr * 2f, rr * 2f);
+                        }
+                    }
+                }
+            }
+
+            // Classical monochrome Creation of Adam hands gliding inward toward the center icon
+            float handT = EaseOutCubic(Clamp01(t / 1.08f));
+            float handAlpha = Clamp01(t / 0.36f) * overlayAlpha;
+            float handW = Math.Min(360f, Math.Max(220f, w * 0.33f));
+            float gapHalf = 66f + (1f - handT) * 165f + exitEase * 60f;
+
+            InterpolationMode prevInterp = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            using (ImageAttributes ia = new ImageAttributes())
+            {
+                ColorMatrix cm = new ColorMatrix();
+                cm.Matrix33 = handAlpha;
+                ia.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+
+                if (_handLeftBmp != null && handAlpha > 0.01f)
+                {
+                    float hlH = handW * (_handLeftBmp.Height / (float)_handLeftBmp.Width);
+                    int x = (int)Math.Round(cx - gapHalf - handW);
+                    int y = (int)Math.Round(cy - hlH * 0.44f);
+                    g.DrawImage(_handLeftBmp, new Rectangle(x, y, (int)Math.Round(handW), (int)Math.Round(hlH)),
+                        0, 0, _handLeftBmp.Width, _handLeftBmp.Height, GraphicsUnit.Pixel, ia);
+                }
+                if (_handRightBmp != null && handAlpha > 0.01f)
+                {
+                    float hrH = handW * (_handRightBmp.Height / (float)_handRightBmp.Width);
+                    int x = (int)Math.Round(cx + gapHalf);
+                    int y = (int)Math.Round(cy - hrH * 0.42f);
+                    g.DrawImage(_handRightBmp, new Rectangle(x, y, (int)Math.Round(handW), (int)Math.Round(hrH)),
+                        0, 0, _handRightBmp.Width, _handRightBmp.Height, GraphicsUnit.Pixel, ia);
+                }
+            }
+
+            // Sculpted Apple-glass EyePlayer icon blooming RIGHT BETWEEN THE FINGERTIPS
+            float iconT = Clamp01((t - 0.36f) / 0.62f);
             float iconEase;
             if (iconT >= 1f) iconEase = 1f;
             else
@@ -1669,13 +1785,11 @@ namespace FrostEyePlayer
                 float u = iconT - 1f;
                 iconEase = 1f + c3 * u * u * u + c1 * u * u;
             }
-            float iconScale = (0.70f + 0.30f * iconEase) * (1f + exitEase * 0.12f);
-            float iconAlpha = Clamp01(t / 0.28f) * overlayAlpha;
-            float iconSize = 104f * iconScale;
+            float iconScale = (0.48f + 0.52f * iconEase) * (1f + exitEase * 0.14f);
+            float iconAlpha = Clamp01((t - 0.32f) / 0.34f) * overlayAlpha;
+            float iconSize = 86f * iconScale;
             if (_brandLogo != null && iconAlpha > 0.01f)
             {
-                InterpolationMode prevInterp = g.InterpolationMode;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 using (ImageAttributes ia = new ImageAttributes())
                 {
                     ColorMatrix cm = new ColorMatrix();
@@ -1683,31 +1797,36 @@ namespace FrostEyePlayer
                     ia.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
                     Rectangle dest = new Rectangle(
                         (int)Math.Round(cx - iconSize * 0.5f),
-                        (int)Math.Round(cy - iconSize * 0.5f - 10f),
+                        (int)Math.Round(cy - iconSize * 0.5f),
                         Math.Max(1, (int)Math.Round(iconSize)),
                         Math.Max(1, (int)Math.Round(iconSize)));
                     g.DrawImage(_brandLogo, dest, 0, 0, _brandLogo.Width, _brandLogo.Height, GraphicsUnit.Pixel, ia);
                 }
-                g.InterpolationMode = prevInterp;
             }
+            g.InterpolationMode = prevInterp;
 
-            // Title "EyePlayer" fading up smoothly below the icon
-            float titleT = EaseOutCubic(Clamp01((t - 0.30f) / 0.48f));
+            // Editorial monochrome wordmark "───  EYEPLAYER  ───" below the hands
+            float titleT = EaseOutCubic(Clamp01((t - 0.78f) / 0.55f));
             float titleAlpha = titleT * overlayAlpha;
             if (titleAlpha > 0.01f)
             {
-                float titleY = cy + 62f + (1f - titleT) * 14f - exitEase * 8f;
-                using (Font titleFont = new Font("Segoe UI Semibold", 18f, FontStyle.Bold))
-                using (SolidBrush tb = new SolidBrush(Color.FromArgb((int)(255 * titleAlpha), 245, 248, 255)))
-                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                float ty = cy + 128f + (1f - titleT) * 14f - exitEase * 6f;
+                using (Pen linePen = new Pen(Color.FromArgb((int)(85 * titleAlpha), 240, 244, 255), 1f))
                 {
-                    g.DrawString("EyePlayer", titleFont, tb, new RectangleF(cx - 180f, titleY - 18f, 360f, 36f), sf);
+                    g.DrawLine(linePen, cx - 155f, ty, cx - 86f, ty);
+                    g.DrawLine(linePen, cx + 86f, ty, cx + 155f, ty);
                 }
-                using (Font subFont = new Font("Segoe UI", 8.5f, FontStyle.Regular))
-                using (SolidBrush sb = new SolidBrush(Color.FromArgb((int)(145 * titleAlpha), accent)))
+                using (Font tf = new Font("Segoe UI", 12.5f, FontStyle.Bold))
+                using (SolidBrush tb = new SolidBrush(Color.FromArgb((int)(242 * titleAlpha), 246, 252, 255)))
                 using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
-                    g.DrawString("YOUTUBE  •  SOUNDCLOUD", subFont, sb, new RectangleF(cx - 180f, titleY + 14f, 360f, 22f), sf);
+                    g.DrawString("E Y E P L A Y E R", tf, tb, new RectangleF(cx - 120f, ty - 16f, 240f, 32f), sf);
+                }
+                using (Font sfFont = new Font("Segoe UI", 8f, FontStyle.Regular))
+                using (SolidBrush sb = new SolidBrush(Color.FromArgb((int)(120 * titleAlpha), 210, 220, 236)))
+                using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.DrawString("YOUTUBE  ·  SOUNDCLOUD", sfFont, sb, new RectangleF(cx - 140f, ty + 14f, 280f, 20f), sf);
                 }
             }
         }
@@ -6302,7 +6421,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.2.0)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.3.0)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -6371,7 +6490,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.2.0";
+            const string currentVersion = "1.3.0";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())

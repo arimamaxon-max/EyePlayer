@@ -191,7 +191,7 @@ fun FrostEyeApp(vm: FrostViewModel) {
 
     LaunchedEffect(Unit) {
         if (showSplash) {
-            kotlinx.coroutines.delay(1380L)
+            kotlinx.coroutines.delay(2280L)
             showSplash = false
         }
     }
@@ -770,100 +770,193 @@ private fun SleekSeekBar(
 
 @Composable
 private fun StartupIntroOverlay(palette: FrostPalette) {
-    var started by remember { mutableStateOf(false) }
-    var ringGo by remember { mutableStateOf(false) }
-    var textGo by remember { mutableStateOf(false) }
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) {
-        started = true
-        kotlinx.coroutines.delay(140L)
-        ringGo = true
-        kotlinx.coroutines.delay(140L)
-        textGo = true
+        progress.animateTo(
+            targetValue = 2.25f,
+            animationSpec = tween(durationMillis = 2250, easing = androidx.compose.animation.core.LinearEasing)
+        )
     }
-    val iconScale by animateFloatAsState(
-        targetValue = if (started) 1.0f else 0.70f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessLow),
-        label = "splashIconScale"
-    )
-    val iconAlpha by animateFloatAsState(
-        targetValue = if (started) 1.0f else 0.0f,
-        animationSpec = tween(320),
-        label = "splashIconAlpha"
-    )
-    val ringScale by animateFloatAsState(
-        targetValue = if (ringGo) 2.55f else 0.72f,
-        animationSpec = tween(880, easing = FastOutSlowInEasing),
-        label = "splashRingScale"
-    )
-    val ringAlpha by animateFloatAsState(
-        targetValue = if (ringGo) 0.0f else 0.65f,
-        animationSpec = tween(880, easing = FastOutSlowInEasing),
-        label = "splashRingAlpha"
-    )
-    val textAlpha by animateFloatAsState(
-        targetValue = if (textGo) 1.0f else 0.0f,
-        animationSpec = tween(420),
-        label = "splashTextAlpha"
-    )
-    val textOffset by animateDpAsState(
-        targetValue = if (textGo) 0.dp else 14.dp,
-        animationSpec = tween(420, easing = FastOutSlowInEasing),
-        label = "splashTextOffset"
-    )
+    val t = progress.value
+    fun clamp01(v: Float) = v.coerceIn(0f, 1f)
+    fun easeOutCubic(x: Float): Float { val u = 1f - x; return 1f - u * u * u }
+    fun easeOutBack(x: Float): Float {
+        if (x >= 1f) return 1f
+        val c1 = 1.70158f; val c3 = c1 + 1f; val u = x - 1f
+        return 1f + c3 * u * u * u + c1 * u * u
+    }
+
+    val handT = easeOutCubic(clamp01(t / 1.05f))
+    val handAlpha = clamp01(t / 0.36f)
+    val iconRawT = clamp01((t - 0.36f) / 0.62f)
+    val iconScale = 0.44f + 0.56f * easeOutBack(iconRawT)
+    val iconAlpha = clamp01((t - 0.32f) / 0.32f)
+    val titleT = easeOutCubic(clamp01((t - 0.78f) / 0.55f))
+    val burstT = clamp01((t - 0.42f) / 1.15f)
+    val ring1T = clamp01((t - 0.44f) / 0.96f)
+    val ring2T = clamp01((t - 0.62f) / 0.96f)
+    val sparkGlow = easeOutCubic(clamp01((t - 0.36f) / 0.65f))
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF04060B))
-            .background(Brush.radialGradient(listOf(palette.accent.copy(alpha = 0.24f), Color.Transparent))),
+            .background(Color(0xFF020204)),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(104.dp)
-                .graphicsLayer {
-                    scaleX = ringScale
-                    scaleY = ringScale
-                    alpha = if (ringGo) ringAlpha else 0f
+        // Luminous monochrome glow + stardust & radial fingertip spark burst
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.47f
+
+            if (sparkGlow > 0.01f) {
+                val auraR = (150.dp.toPx() + sparkGlow * 95.dp.toPx())
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFEAF2FF).copy(alpha = 0.24f * sparkGlow), Color.Transparent),
+                        center = Offset(cx, cy),
+                        radius = auraR
+                    ),
+                    radius = auraR,
+                    center = Offset(cx, cy)
+                )
+            }
+
+            // Drifting inward stardust + fingertip spark burst
+            for (i in 0 until 44) {
+                val seed = i * 2.3999632f
+                val ang = seed + (if (i % 2 == 0) 0.12f else -0.12f) * t
+                if (i < 22) {
+                    val pNorm = (t * 0.22f + i / 22f) % 1f
+                    val dist = (1f - pNorm) * minOf(size.width, size.height) * 0.55f + 26.dp.toPx()
+                    val px = cx + kotlin.math.cos(ang) * dist
+                    val py = cy + kotlin.math.sin(ang) * dist * 0.72f
+                    val pa = kotlin.math.sin(pNorm * kotlin.math.PI).toFloat() * 0.58f
+                    if (pa > 0.02f) {
+                        drawCircle(
+                            color = Color(0xFFF0F4FF).copy(alpha = pa),
+                            radius = (1.1f + (i % 3) * 0.55f).dp.toPx(),
+                            center = Offset(px, py)
+                        )
+                    }
+                } else if (burstT > 0.01f && burstT < 1f) {
+                    val be = easeOutCubic(burstT)
+                    val bDist = 26.dp.toPx() + be * (72.dp.toPx() + (i % 5) * 24.dp.toPx())
+                    val px = cx + kotlin.math.cos(ang) * bDist
+                    val py = cy + kotlin.math.sin(ang) * bDist * 0.90f
+                    val ba = (1f - burstT) * (1f - burstT) * 0.92f
+                    if (ba > 0.02f) {
+                        drawCircle(
+                            color = if (i % 4 == 0) palette.accent.copy(alpha = ba) else Color.White.copy(alpha = ba),
+                            radius = ((1.3f + (i % 3) * 0.6f) * (1f - burstT * 0.35f)).dp.toPx(),
+                            center = Offset(px, py)
+                        )
+                    }
                 }
-                .border(2.dp, palette.accent, CircleShape)
-        )
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            }
+
+            // Dual concentric pulse rings between the fingertips
+            if (ring1T > 0.01f && ring1T < 1f) {
+                val r = 34.dp.toPx() + easeOutCubic(ring1T) * 112.dp.toPx()
+                drawCircle(
+                    color = Color(0xFFF0F6FF).copy(alpha = (1f - ring1T) * (1f - ring1T) * 0.48f),
+                    radius = r,
+                    center = Offset(cx, cy),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = (1.8f - ring1T * 0.8f).dp.toPx())
+                )
+            }
+            if (ring2T > 0.01f && ring2T < 1f) {
+                val r = 34.dp.toPx() + easeOutCubic(ring2T) * 138.dp.toPx()
+                drawCircle(
+                    color = palette.accent.copy(alpha = (1f - ring2T) * (1f - ring2T) * 0.42f),
+                    radius = r,
+                    center = Offset(cx, cy),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = (1.6f - ring2T * 0.7f).dp.toPx())
+                )
+            }
+        }
+
+        // Classical monochrome Creation of Adam hands gliding toward the center icon
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationY = (-size.height * 0.03f) },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
             Image(
-                painter = painterResource(id = R.drawable.eyeplayer_brand_icon),
-                contentDescription = "EyePlayer",
-                contentScale = ContentScale.Crop,
+                painter = painterResource(id = R.drawable.hand_left),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(108.dp)
+                    .weight(1f)
                     .graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
-                        alpha = iconAlpha
-                    }
-                    .shadow(28.dp, RoundedCornerShape(26.dp), spotColor = palette.accent.copy(alpha = 0.6f))
-                    .clip(RoundedCornerShape(25.dp))
-            )
-            Spacer(Modifier.height(18.dp))
-            Text(
-                text = "EyePlayer",
-                color = Color(0xFFF5F8FF),
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 24.sp,
-                letterSpacing = 0.8.sp,
-                modifier = Modifier
-                    .graphicsLayer {
-                        alpha = textAlpha
-                        translationY = textOffset.toPx()
+                        alpha = handAlpha
+                        translationX = -((1f - handT) * 140.dp.toPx()) + 8.dp.toPx()
                     }
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.width(86.dp))
+            Image(
+                painter = painterResource(id = R.drawable.hand_right),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        alpha = handAlpha
+                        translationX = ((1f - handT) * 140.dp.toPx()) - 8.dp.toPx()
+                    }
+            )
+        }
+
+        // Sculpted Apple-glass EyePlayer icon blooming RIGHT BETWEEN THE FINGERTIPS
+        Image(
+            painter = painterResource(id = R.drawable.eyeplayer_brand_icon),
+            contentDescription = "EyePlayer",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(78.dp)
+                .graphicsLayer {
+                    translationY = -18.dp.toPx()
+                    scaleX = iconScale
+                    scaleY = iconScale
+                    alpha = iconAlpha
+                }
+                .shadow(28.dp, RoundedCornerShape(19.dp), spotColor = Color(0xCCFFFFFF))
+                .clip(RoundedCornerShape(19.dp))
+        )
+
+        // Editorial monochrome wordmark "───  EYEPLAYER  ───" below the hands
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(top = 185.dp)
+                .graphicsLayer {
+                    alpha = titleT
+                    translationY = (1f - titleT) * 14.dp.toPx()
+                }
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(Modifier.width(42.dp).height(1.dp).background(Color.White.copy(alpha = 0.34f)))
+                Text(
+                    text = "EYEPLAYER",
+                    color = Color(0xFFF5F8FF),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    letterSpacing = 4.sp
+                )
+                Box(Modifier.width(42.dp).height(1.dp).background(Color.White.copy(alpha = 0.34f)))
+            }
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = "YOUTUBE  •  SOUNDCLOUD",
-                color = palette.accent.copy(alpha = 0.72f),
-                fontSize = 10.sp,
+                text = "YOUTUBE  ·  SOUNDCLOUD",
+                color = Color.White.copy(alpha = 0.45f),
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Medium,
-                letterSpacing = 1.6.sp,
-                modifier = Modifier.graphicsLayer { alpha = textAlpha }
+                letterSpacing = 2.sp
             )
         }
     }
@@ -1008,6 +1101,30 @@ private fun PlayerEyeStage(
         )
         Box(Modifier.weight(1f).fillMaxWidth().background(Brush.radialGradient(
             listOf(palette.accent.copy(alpha = if (state.isPlaying) auraAlpha else 0.14f), Color.Transparent)))) {
+            // Subtle Creation-of-Adam stardust particles floating behind the player stage
+            val dustInf = rememberInfiniteTransition(label = "stageDust")
+            val dustPhase by dustInf.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(18000, easing = androidx.compose.animation.core.LinearEasing)),
+                label = "dustPhase"
+            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                for (i in 0 until 20) {
+                    val seed = i * 1.6180339f
+                    val xb = (seed * 347.3f) % 1f
+                    val yb = (seed * 619.7f) % 1f
+                    val x = ((xb + kotlin.math.sin(dustPhase * 6.28318f + seed * 5f) * 0.025f) * size.width)
+                    val y = (((yb - dustPhase * (1 + (i % 2))) % 1f + 1f) % 1f) * size.height
+                    val twinkle = 0.5f + 0.5f * kotlin.math.sin(dustPhase * 12.56637f + seed * 7f)
+                    val a = 0.08f + twinkle * 0.18f
+                    drawCircle(
+                        color = if (i % 5 == 0) palette.accent.copy(alpha = a) else Color.White.copy(alpha = a),
+                        radius = (0.9f + (i % 3) * 0.45f).dp.toPx(),
+                        center = Offset(x, y)
+                    )
+                }
+            }
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (page == 0) {

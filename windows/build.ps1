@@ -32,6 +32,14 @@ if (Test-Path $IconPath) {
 if (Test-Path $LogoPath) {
     $ArgsList += "/resource:$LogoPath,FrostEyePlayer.eyeplayer_logo.png"
 }
+$HandLeftPath = Join-Path $Root "src\hand_left.png"
+$HandRightPath = Join-Path $Root "src\hand_right.png"
+if (Test-Path $HandLeftPath) {
+    $ArgsList += "/resource:$HandLeftPath,FrostEyePlayer.hand_left.png"
+}
+if (Test-Path $HandRightPath) {
+    $ArgsList += "/resource:$HandRightPath,FrostEyePlayer.hand_right.png"
+}
 
 $WinRtRefs = @(
     "C:\Windows\System32\WinMetadata\Windows.Media.winmd",
