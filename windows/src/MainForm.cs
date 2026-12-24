@@ -263,6 +263,7 @@ namespace FrostEyePlayer
         private Bitmap _brandLogo = null;
         private Bitmap _handLeftBmp = null;
         private Bitmap _handRightBmp = null;
+        private Bitmap _blackHoleBmp = null;
         private float _ambientTime = 0f;
         private DateTime _lastYtFavSyncUtc = DateTime.MinValue;
         private bool _ytFavSyncRunning = false;
@@ -613,6 +614,10 @@ namespace FrostEyePlayer
                 using (System.IO.Stream hr = asm.GetManifestResourceStream("FrostEyePlayer.hand_right.png"))
                 {
                     if (hr != null) { using (Image raw = Image.FromStream(hr)) { _handRightBmp = new Bitmap(raw); } }
+                }
+                using (System.IO.Stream bh = asm.GetManifestResourceStream("FrostEyePlayer.black_hole.png"))
+                {
+                    if (bh != null) { using (Image raw = Image.FromStream(bh)) { _blackHoleBmp = new Bitmap(raw); } }
                 }
             }
             catch { }
@@ -1781,79 +1786,49 @@ namespace FrostEyePlayer
                 }
             }
 
-            // 4. Periodic cinematic mini Black Holes ("чёрные дыры") materializing gently along outer flanks!
-            DrawPeriodicBlackHole(g, stX + stW * 0.16f, h * 0.22f, 16f, t, 18.0f, 1.5f, accent);
-            DrawPeriodicBlackHole(g, stX + stW * 0.85f, h * 0.42f, 19f, t, 23.0f, 10.5f, accent);
+            // 4. Photorealistic Gargantua Black Holes placed STRICTLY in free outer corners (NEVER overlapping the eye!)
+            int bhTopY = 78;
+            int bhBotY = Math.Max(395, _dockRect.Top - 134);
+            DrawPeriodicBlackHole(g, _blackHoleBmp, stX + 104f, bhTopY, 184f, t, 18.0f, 1.8f, 1f);
+            if (_dockRect.Top > 470)
+            {
+                DrawPeriodicBlackHole(g, _blackHoleBmp, _stageRect.Right - 96f, bhBotY, 174f, t, 23.0f, 11.2f, -1f);
+            }
         }
 
-        private static void DrawPeriodicBlackHole(Graphics g, float bx, float by, float rHole, float t, float period, float offset, Color accent)
+        private static void DrawPeriodicBlackHole(Graphics g, Bitmap bhBmp, float bx, float by, float widthPx, float t, float period, float offset, float tiltSign)
         {
+            if (bhBmp == null) return;
             float cyc = ((t + offset) % period) / period;
-            // Visible for ~46% of each cycle (smooth materialization -> linger -> dissolve)
-            if (cyc > 0.46f) return;
-            float u = cyc / 0.46f;
+            // Smooth materialization -> linger -> dissolve (~48% visible per cycle)
+            if (cyc > 0.48f) return;
+            float u = cyc / 0.48f;
             float vis = (float)Math.Sin(u * Math.PI);
             vis = vis * vis * (3f - 2f * vis);
             if (vis < 0.03f) return;
 
-            float haloR = rHole * 3.4f;
-            RectangleF haloRect = new RectangleF(bx - haloR, by - haloR, haloR * 2f, haloR * 2f);
-            using (GraphicsPath hp = new GraphicsPath())
-            {
-                hp.AddEllipse(haloRect);
-                using (PathGradientBrush hgb = new PathGradientBrush(hp))
-                {
-                    hgb.CenterColor = Color.FromArgb((int)(56 * vis), accent);
-                    hgb.SurroundColors = new Color[] { Color.FromArgb(0, accent) };
-                    g.FillEllipse(hgb, haloRect);
-                }
-            }
+            float scale = 0.94f + 0.08f * vis + 0.025f * (float)Math.Sin(t * 0.7f);
+            float w = widthPx * scale;
+            float h = w * (bhBmp.Height / (float)bhBmp.Width);
+            float angle = tiltSign * (-4.5f + 3.2f * (float)Math.Sin(t * 0.32f));
 
             GraphicsState st = g.Save();
+            InterpolationMode prevInterp = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.Bilinear;
             g.TranslateTransform(bx, by);
-            g.RotateTransform(-19f + (float)Math.Sin(t * 0.35f) * 3.5f);
+            g.RotateTransform(angle);
 
-            // Back half of tilted swirling accretion disk (behind event horizon)
-            float diskW = rHole * 4.4f;
-            float diskH = rHole * 1.15f;
-            RectangleF diskR = new RectangleF(-diskW * 0.5f, -diskH * 0.5f, diskW, diskH);
-            using (Pen backOuter = new Pen(Color.FromArgb((int)(92 * vis), accent), 3.0f))
-            using (Pen backInner = new Pen(Color.FromArgb((int)(145 * vis), 245, 248, 255), 1.4f))
+            using (ImageAttributes ia = new ImageAttributes())
             {
-                backOuter.StartCap = LineCap.Round; backOuter.EndCap = LineCap.Round;
-                backInner.StartCap = LineCap.Round; backInner.EndCap = LineCap.Round;
-                g.DrawArc(backOuter, diskR, 180f, 180f);
-                g.DrawArc(backInner, new RectangleF(-diskW * 0.42f, -diskH * 0.38f, diskW * 0.84f, diskH * 0.76f), 185f, 170f);
+                ColorMatrix cm = new ColorMatrix();
+                cm.Matrix33 = vis * 0.96f;
+                ia.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+                Rectangle dest = new Rectangle((int)Math.Round(-w * 0.5f), (int)Math.Round(-h * 0.5f),
+                    Math.Max(1, (int)Math.Round(w)), Math.Max(1, (int)Math.Round(h)));
+                g.DrawImage(bhBmp, dest, 0, 0, bhBmp.Width, bhBmp.Height, GraphicsUnit.Pixel, ia);
             }
 
-            // Pitch-black event horizon + razor-thin luminous photon ring
-            float eR = rHole * (0.94f + 0.06f * (float)Math.Sin(t * 1.4f));
-            using (SolidBrush voidBr = new SolidBrush(Color.FromArgb((int)(250 * vis), 1, 1, 3)))
-            using (Pen photon = new Pen(Color.FromArgb((int)(175 * vis), 245, 248, 255), 1.25f))
-            using (Pen photonOuter = new Pen(Color.FromArgb((int)(85 * vis), accent), 2.8f))
-            {
-                g.FillEllipse(voidBr, -eR, -eR, eR * 2f, eR * 2f);
-                g.DrawEllipse(photonOuter, -eR - 1.2f, -eR - 1.2f, (eR + 1.2f) * 2f, (eR + 1.2f) * 2f);
-                g.DrawEllipse(photon, -eR, -eR, eR * 2f, eR * 2f);
-            }
-
-            // Front half of swirling accretion disk crossing smoothly in front of event horizon
-            float swirl = (t * 95f) % 360f;
-            using (Pen frontGlow = new Pen(Color.FromArgb((int)(115 * vis), accent), 3.4f))
-            using (Pen frontCore = new Pen(Color.FromArgb((int)(205 * vis), 250, 252, 255), 1.5f))
-            {
-                frontGlow.StartCap = LineCap.Round; frontGlow.EndCap = LineCap.Round;
-                frontCore.StartCap = LineCap.Round; frontCore.EndCap = LineCap.Round;
-                g.DrawArc(frontGlow, diskR, 0f, 180f);
-                g.DrawArc(frontCore, new RectangleF(-diskW * 0.42f, -diskH * 0.38f, diskW * 0.84f, diskH * 0.76f), 5f, 170f);
-                float streakStart = (swirl % 150f);
-                using (Pen spark = new Pen(Color.FromArgb((int)(210 * vis), 255, 255, 255), 1.9f))
-                {
-                    spark.StartCap = LineCap.Round; spark.EndCap = LineCap.Round;
-                    g.DrawArc(spark, diskR, streakStart, 24f);
-                }
-            }
-
+            g.InterpolationMode = prevInterp;
             g.Restore(st);
         }
 
@@ -6943,7 +6918,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.4.2)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.5.0)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -7012,7 +6987,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.4.2";
+            const string currentVersion = "1.5.0";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
@@ -7128,6 +7103,7 @@ namespace FrostEyePlayer
                 if (_renderer != null) { _renderer.Dispose(); }
                 if (_auraBmp != null) { _auraBmp.Dispose(); _auraBmp = null; }
             if (_panelCacheBmp != null) { _panelCacheBmp.Dispose(); _panelCacheBmp = null; }
+            if (_blackHoleBmp != null) { _blackHoleBmp.Dispose(); _blackHoleBmp = null; }
                 if (_auraImgAttr != null) { _auraImgAttr.Dispose(); _auraImgAttr = null; }
                 if (_trackContextMenu != null) { _trackContextMenu.Dispose(); }
                 if (_devicePickerMenu != null) { _devicePickerMenu.Dispose(); }

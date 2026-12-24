@@ -931,7 +931,7 @@ private fun StartupIntroOverlay(palette: FrostPalette) {
                 .clip(RoundedCornerShape(19.dp))
         )
 
-        // Editorial monochrome wordmark "───  EYEPLAYER  ───" below the hands
+        // Editorial two-tone luxury wordmark: bold crisp "EYE" + vertical accent bar + airy light silver "PLAYER"
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
@@ -944,25 +944,188 @@ private fun StartupIntroOverlay(palette: FrostPalette) {
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(Modifier.width(42.dp).height(1.dp).background(Color.White.copy(alpha = 0.34f)))
+                Box(Modifier.width(34.dp).height(1.dp).background(Color.White.copy(alpha = 0.28f)))
                 Text(
-                    text = "EYEPLAYER",
-                    color = Color(0xFFF5F8FF),
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
+                    text = "EYE",
+                    color = Color(0xFFFAFCFF),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
                     letterSpacing = 4.sp
                 )
-                Box(Modifier.width(42.dp).height(1.dp).background(Color.White.copy(alpha = 0.34f)))
+                Box(Modifier.width(1.2.dp).height(14.dp).background(palette.accent.copy(alpha = 0.72f)))
+                Text(
+                    text = "PLAYER",
+                    color = Color(0xFFBFCBE0),
+                    fontWeight = FontWeight.Light,
+                    fontSize = 12.sp,
+                    letterSpacing = 5.5.sp
+                )
+                Box(Modifier.width(34.dp).height(1.dp).background(Color.White.copy(alpha = 0.28f)))
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "YOUTUBE  ·  SOUNDCLOUD",
-                color = Color.White.copy(alpha = 0.45f),
+                color = Color.White.copy(alpha = 0.42f),
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 2.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun CosmicCornerBackdrop(
+    palette: FrostPalette,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val inf = rememberInfiniteTransition(label = "cosmicBackdrop")
+    val clock by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 24f,
+        animationSpec = infiniteRepeatable(
+            tween(24000, easing = androidx.compose.animation.core.LinearEasing)
+        ),
+        label = "cosmicClock"
+    )
+
+    // Periodic photorealistic Gargantua black holes STRICTLY in free upper-left / lower-right corners!
+    val cyc1 = ((clock + 2.0f) % 24f) / 24f
+    val vis1 = if (cyc1 <= 0.46f) {
+        val s = kotlin.math.sin((cyc1 / 0.46f) * kotlin.math.PI).toFloat()
+        s * s * (3f - 2f * s)
+    } else 0f
+
+    val cyc2 = ((clock + 13.5f) % 24f) / 24f
+    val vis2 = if (cyc2 <= 0.46f) {
+        val s = kotlin.math.sin((cyc2 / 0.46f) * kotlin.math.PI).toFloat()
+        s * s * (3f - 2f * s)
+    } else 0f
+
+    Box(modifier = modifier) {
+        // 1. Seamless corner ambient aurora glows + twinkling stars + 4-point flares + shooting stars
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
+
+            val glowA = if (isPlaying) 0.16f else 0.10f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.accent.copy(alpha = glowA), Color.Transparent),
+                    center = Offset(w * 0.96f, h * 0.04f),
+                    radius = w * 0.62f
+                ),
+                radius = w * 0.62f,
+                center = Offset(w * 0.96f, h * 0.04f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.accent.copy(alpha = glowA * 0.85f), Color.Transparent),
+                    center = Offset(w * 0.04f, h * 0.94f),
+                    radius = w * 0.56f
+                ),
+                radius = w * 0.56f,
+                center = Offset(w * 0.04f, h * 0.94f)
+            )
+
+            // 26 twinkling stars + 4-point diamond flares along outer edges
+            for (i in 0 until 26) {
+                val seed = i * 1.6180339f
+                val xb = (seed * 347.3f) % 1f
+                val yb = (seed * 619.7f) % 1f
+                val x = ((xb + kotlin.math.sin(clock * 0.4f + seed * 5f) * 0.015f) * w)
+                val y = (((yb - clock * (0.012f + (i % 3) * 0.008f)) % 1f + 1f) % 1f) * h
+                val twinkle = 0.5f + 0.5f * kotlin.math.sin(clock * (1.2f + (i % 4) * 0.35f) + seed * 7f)
+                val a = 0.10f + twinkle * (if (isPlaying) 0.34f else 0.24f)
+                val col = if (i % 3 == 0) palette.accent.copy(alpha = a) else Color.White.copy(alpha = a)
+                val r = (0.85f + (i % 3) * 0.45f).dp.toPx()
+                drawCircle(color = col, radius = r, center = Offset(x, y))
+                if (i % 4 == 0 && twinkle > 0.62f) {
+                    val arm = (4f + (twinkle - 0.62f) * 14f).dp.toPx()
+                    drawLine(col.copy(alpha = a * 0.8f), Offset(x - arm, y), Offset(x + arm, y), strokeWidth = 1.dp.toPx())
+                    drawLine(col.copy(alpha = a * 0.8f), Offset(x, y - arm), Offset(x, y + arm), strokeWidth = 1.dp.toPx())
+                }
+            }
+
+            // 4 diagonal shooting stars sweeping cleanly along edges
+            val sx = floatArrayOf(0.88f, 0.34f, 0.96f, 0.62f)
+            val sy = floatArrayOf(-0.04f, -0.05f, 0.14f, 0.62f)
+            val per = floatArrayOf(6f, 8f, 6f, 8f)
+            val off = floatArrayOf(0.3f, 2.5f, 4.1f, 1.2f)
+            val lenArr = floatArrayOf(96f, 76f, 88f, 82f)
+            val dx = -0.80f
+            val dy = 0.60f
+            for (m in sx.indices) {
+                val c = ((clock + off[m]) % per[m]) / per[m]
+                if (c > 0.40f) continue
+                val u = c / 0.40f
+                val fade = kotlin.math.sin(u * kotlin.math.PI).toFloat()
+                if (fade < 0.04f) continue
+                val travel = u * (kotlin.math.max(w, h) * 0.58f)
+                val hx = sx[m] * w + dx * travel
+                val hy = sy[m] * h + dy * travel
+                val tailLen = lenArr[m].dp.toPx() * (0.55f + 0.45f * fade)
+                val tx = hx - dx * tailLen
+                val ty = hy - dy * tailLen
+                drawLine(
+                    brush = Brush.linearGradient(
+                        0f to Color.White.copy(alpha = fade * 0.85f),
+                        0.30f to palette.accent.copy(alpha = fade * 0.48f),
+                        1f to Color.Transparent,
+                        start = Offset(hx, hy),
+                        end = Offset(tx, ty)
+                    ),
+                    start = Offset(hx, hy),
+                    end = Offset(tx, ty),
+                    strokeWidth = (if (m % 2 == 0) 1.7f else 1.25f).dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+                drawCircle(palette.accent.copy(alpha = fade * 0.35f), 4.5.dp.toPx(), Offset(hx, hy))
+                drawCircle(Color.White.copy(alpha = fade * 0.92f), 1.8.dp.toPx(), Offset(hx, hy))
+            }
+        }
+
+        // 2. Photorealistic Gargantua Black Hole — upper-left FREE corner (never touches eye!)
+        if (vis1 > 0.02f) {
+            Image(
+                painter = painterResource(id = R.drawable.black_hole),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 6.dp, start = 4.dp)
+                    .width(152.dp)
+                    .graphicsLayer {
+                        alpha = vis1 * 0.92f
+                        val sc = 0.94f + 0.07f * vis1 + 0.02f * kotlin.math.sin(clock * 0.8f)
+                        scaleX = sc
+                        scaleY = sc
+                        rotationZ = -4f + 3f * kotlin.math.sin(clock * 0.35f)
+                    }
+            )
+        }
+
+        // 3. Photorealistic Gargantua Black Hole — lower-right FREE corner (never touches eye!)
+        if (vis2 > 0.02f) {
+            Image(
+                painter = painterResource(id = R.drawable.black_hole),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 12.dp, end = 4.dp)
+                    .width(142.dp)
+                    .graphicsLayer {
+                        alpha = vis2 * 0.88f
+                        val sc = 0.94f + 0.07f * vis2 + 0.02f * kotlin.math.cos(clock * 0.7f)
+                        scaleX = sc
+                        scaleY = sc
+                        rotationZ = 4f - 3f * kotlin.math.cos(clock * 0.32f)
+                    }
             )
         }
     }
@@ -1030,6 +1193,7 @@ private fun EyeOnlyFullscreenStage(
                 canvas.restore()
             }
         }
+        CosmicCornerBackdrop(palette = palette, isPlaying = state.isPlaying, modifier = Modifier.fillMaxSize())
         AsciiEyeCanvas(
             isPlaying = state.isPlaying,
             theme = if (palette.name == "chameleon") "frost" else palette.name,
@@ -1037,7 +1201,7 @@ private fun EyeOnlyFullscreenStage(
             visualizerEnabled = state.settings.eyeVisualizer,
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { scaleX = 1.24f; scaleY = 1.24f }
+                .graphicsLayer { scaleX = 1.12f; scaleY = 1.12f }
                 .then(filter)
         )
         // Subtle translucent exit chip in top-right corner
@@ -1107,30 +1271,8 @@ private fun PlayerEyeStage(
         )
         Box(Modifier.weight(1f).fillMaxWidth().background(Brush.radialGradient(
             listOf(palette.accent.copy(alpha = if (state.isPlaying) auraAlpha else 0.14f), Color.Transparent)))) {
-            // Subtle Creation-of-Adam stardust particles floating behind the player stage
-            val dustInf = rememberInfiniteTransition(label = "stageDust")
-            val dustPhase by dustInf.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(18000, easing = androidx.compose.animation.core.LinearEasing)),
-                label = "dustPhase"
-            )
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                for (i in 0 until 20) {
-                    val seed = i * 1.6180339f
-                    val xb = (seed * 347.3f) % 1f
-                    val yb = (seed * 619.7f) % 1f
-                    val x = ((xb + kotlin.math.sin(dustPhase * 6.28318f + seed * 5f) * 0.025f) * size.width)
-                    val y = (((yb - dustPhase * (1 + (i % 2))) % 1f + 1f) % 1f) * size.height
-                    val twinkle = 0.5f + 0.5f * kotlin.math.sin(dustPhase * 12.56637f + seed * 7f)
-                    val a = 0.08f + twinkle * 0.18f
-                    drawCircle(
-                        color = if (i % 5 == 0) palette.accent.copy(alpha = a) else Color.White.copy(alpha = a),
-                        radius = (0.9f + (i % 3) * 0.45f).dp.toPx(),
-                        center = Offset(x, y)
-                    )
-                }
-            }
+            // Full cosmic backdrop: corner nebula glows, shooting stars, 4-point sparkles & periodic Gargantua black holes!
+            CosmicCornerBackdrop(palette = palette, isPlaying = state.isPlaying, modifier = Modifier.fillMaxSize())
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (page == 0) {
