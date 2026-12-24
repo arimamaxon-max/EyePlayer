@@ -9,8 +9,8 @@ namespace FrostEyePlayer
 {
     public class AsciiEyeRenderer : IDisposable
     {
-        private const int CellW = 4;
-        private const int CellH = 7;
+        private const int CellW = 6;
+        private const int CellH = 10;
         private const int RampCount = 16;
         private const int SnowGlyphOffset = 16;
         private const int SnowGlyphCount = 4;
@@ -778,9 +778,9 @@ namespace FrostEyePlayer
                 for (int col = 0; col < CellW; col++)
                 {
                     byte alpha = mask[maskRowOffset + col];
-                    if (alpha < 20) continue;
+                    if (alpha < 8) continue;
 
-                    if (alpha > 230)
+                    if (alpha >= 250)
                     {
                         _pixelBuffer[bufRowOffset + col] = fgArgb;
                     }
@@ -806,18 +806,25 @@ namespace FrostEyePlayer
         {
             char[] glyphs = new char[TotalGlyphs]
             {
-                ' ', '.', ':', '-', '=', '+', '*', 'x', 'o', '#', '%', '8', '&', '@', 'W', 'M',
+                ' ', '.', ':', '\'', '-', '=', '+', '*', '/', 'c', 'o', 'x', '#', '%', '@', 'M',
                 '*', '+', '·', '°'
             };
 
+            // 2x supersampled Consolas atlas: crisp, sharp, legible ASCII typography on large monitors!
+            int sw = CellW * 2;
+            int sh = CellH * 2;
             byte[][] atlas = new byte[TotalGlyphs][];
-            using (Bitmap bmp = new Bitmap(CellW, CellH, PixelFormat.Format32bppArgb))
-            using (Graphics g = Graphics.FromImage(bmp))
-            using (Font font = new Font("Consolas", 5.8f, FontStyle.Bold, GraphicsUnit.Point))
+            using (Bitmap hi = new Bitmap(sw, sh, PixelFormat.Format32bppArgb))
+            using (Graphics hg = Graphics.FromImage(hi))
+            using (Bitmap lo = new Bitmap(CellW, CellH, PixelFormat.Format32bppArgb))
+            using (Graphics lg = Graphics.FromImage(lo))
+            using (Font font = new Font("Consolas", 20.6f, FontStyle.Regular, GraphicsUnit.Pixel))
             using (StringFormat fmt = new StringFormat(StringFormat.GenericTypographic))
             {
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                g.SmoothingMode = SmoothingMode.HighQuality;
+                hg.TextRenderingHint = TextRenderingHint.AntiAlias;
+                hg.SmoothingMode = SmoothingMode.HighQuality;
+                lg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                lg.SmoothingMode = SmoothingMode.HighQuality;
                 fmt.Alignment = StringAlignment.Center;
                 fmt.LineAlignment = StringAlignment.Center;
 
@@ -826,15 +833,19 @@ namespace FrostEyePlayer
                     byte[] mask = new byte[CellW * CellH];
                     if (glyphs[i] != ' ')
                     {
-                        g.Clear(Color.Black);
-                        g.DrawString(glyphs[i].ToString(), font, Brushes.White, new RectangleF(-1.4f, -0.6f, CellW + 2.8f, CellH + 1.2f), fmt);
+                        hg.Clear(Color.Black);
+                        hg.DrawString(glyphs[i].ToString(), font, Brushes.White, new RectangleF(0f, 0f, sw, sh), fmt);
+                        lg.Clear(Color.Black);
+                        lg.DrawImage(hi, new Rectangle(0, 0, CellW, CellH));
                         for (int y = 0; y < CellH; y++)
                         {
                             for (int x = 0; x < CellW; x++)
                             {
-                                Color c = bmp.GetPixel(x, y);
-                                int lum = Math.Max(c.R, Math.Max(c.G, c.B));
-                                mask[y * CellW + x] = (byte)lum;
+                                Color c = lo.GetPixel(x, y);
+                                double lum = Math.Max(c.R, Math.Max(c.G, c.B)) / 255.0;
+                                // Gentle gamma lift keeps fine strokes razor-sharp on dark displays
+                                int lifted = (int)Math.Round(Math.Pow(lum, 0.78) * 255.0);
+                                mask[y * CellW + x] = (byte)ClampByte(lifted);
                             }
                         }
                     }
