@@ -19,48 +19,48 @@ namespace FrostEyePlayer
 
         public static Color Accent(string theme)
         {
-            if (IsObsidian(theme)) return Color.FromArgb(232, 236, 244);
-            return IsCrimson(theme) ? Color.FromArgb(239, 68, 68) : Color.FromArgb(125, 211, 252);
+            if (IsObsidian(theme)) return Color.FromArgb(228, 234, 244);
+            return IsCrimson(theme) ? Color.FromArgb(225, 68, 102) : Color.FromArgb(108, 198, 250);
         }
 
         public static Color AccentSoft(string theme)
         {
             if (IsObsidian(theme)) return Color.FromArgb(248, 250, 252);
-            return IsCrimson(theme) ? Color.FromArgb(254, 202, 202) : Color.FromArgb(224, 242, 254);
+            return IsCrimson(theme) ? Color.FromArgb(251, 207, 218) : Color.FromArgb(224, 242, 254);
         }
 
         public static Color FestiveGold(string theme)
         {
-            if (IsObsidian(theme)) return Color.FromArgb(236, 228, 200);
-            return IsCrimson(theme) ? Color.FromArgb(248, 113, 113) : Color.FromArgb(253, 224, 138);
+            if (IsObsidian(theme)) return Color.FromArgb(240, 224, 178);
+            return IsCrimson(theme) ? Color.FromArgb(251, 146, 165) : Color.FromArgb(253, 224, 138);
         }
 
         public static Color TextPrimary
         {
-            get { return Color.FromArgb(247, 248, 252); }
+            get { return Color.FromArgb(248, 250, 254); }
         }
 
         public static Color TextSecondary
         {
-            get { return Color.FromArgb(148, 154, 168); }
+            get { return Color.FromArgb(166, 176, 194); }
         }
 
         public static Color GlassCardBg(string theme, int alpha)
         {
-            if (IsObsidian(theme)) return Color.FromArgb(alpha, 10, 10, 13);
-            return IsCrimson(theme) ? Color.FromArgb(alpha, 12, 9, 11) : Color.FromArgb(alpha, 9, 10, 14);
+            if (IsObsidian(theme)) return Color.FromArgb(alpha, 15, 16, 22);
+            return IsCrimson(theme) ? Color.FromArgb(alpha, 20, 13, 17) : Color.FromArgb(alpha, 14, 17, 25);
         }
 
         public static Color SearchBg(string theme)
         {
-            if (IsObsidian(theme)) return Color.FromArgb(16, 16, 20);
-            return IsCrimson(theme) ? Color.FromArgb(20, 15, 18) : Color.FromArgb(16, 18, 24);
+            if (IsObsidian(theme)) return Color.FromArgb(24, 26, 34);
+            return IsCrimson(theme) ? Color.FromArgb(30, 20, 26) : Color.FromArgb(23, 27, 38);
         }
 
         public static Color WindowBg(string theme)
         {
-            if (IsObsidian(theme)) return Color.FromArgb(4, 4, 6);
-            return IsCrimson(theme) ? Color.FromArgb(5, 3, 5) : Color.FromArgb(4, 5, 8);
+            if (IsObsidian(theme)) return Color.FromArgb(6, 6, 9);
+            return IsCrimson(theme) ? Color.FromArgb(9, 5, 8) : Color.FromArgb(6, 8, 13);
         }
 
         public static Color GlassCardBorder(int alpha)

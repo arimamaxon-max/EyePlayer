@@ -26,7 +26,7 @@ namespace FrostEyePlayer
         private const int HTBOTTOMRIGHT = 17;
 
         private const int TrackRowH = 54;
-        private const int MixRowH = 66;
+        private const int MixRowH = 72;
 
         // Main UI hit IDs
         private const int HitNone = 0;
@@ -513,30 +513,18 @@ namespace FrostEyePlayer
             base.SetVisibleCore(value);
         }
 
-        private static Font PickCleanFont(float size, FontStyle style)
-        {
-            try
-            {
-                Font f = new Font("Segoe UI Variable Display", size, style);
-                if (f.Name.IndexOf("Variable", StringComparison.OrdinalIgnoreCase) >= 0) return f;
-                f.Dispose();
-            }
-            catch { }
-            return new Font("Segoe UI Semibold", size, style);
-        }
-
         private void InitFonts()
         {
-            _fontBrand = PickCleanFont(11.2f, FontStyle.Regular);
-            _fontHeroTitle = PickCleanFont(12.2f, FontStyle.Regular);
-            _fontTab = new Font("Segoe UI", 8.6f, FontStyle.Regular);
-            _fontTabBold = PickCleanFont(8.6f, FontStyle.Regular);
-            _fontTitle = PickCleanFont(9.4f, FontStyle.Regular);
-            _fontSub = new Font("Segoe UI", 8.2f, FontStyle.Regular);
-            _fontBadge = PickCleanFont(6.8f, FontStyle.Regular);
-            _fontMono = new Font("Consolas", 8f, FontStyle.Regular);
-            _fontMiniBtn = PickCleanFont(8.0f, FontStyle.Regular);
-            _fontSheetBtn = PickCleanFont(8.2f, FontStyle.Regular);
+            _fontBrand = new Font("Segoe UI", 11.5f, FontStyle.Bold);
+            _fontHeroTitle = new Font("Segoe UI", 12.2f, FontStyle.Bold);
+            _fontTab = new Font("Segoe UI", 8.8f, FontStyle.Regular);
+            _fontTabBold = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            _fontTitle = new Font("Segoe UI", 9.3f, FontStyle.Bold);
+            _fontSub = new Font("Segoe UI", 8.1f, FontStyle.Regular);
+            _fontBadge = new Font("Segoe UI", 6.9f, FontStyle.Bold);
+            _fontMono = new Font("Consolas", 8.0f, FontStyle.Regular);
+            _fontMiniBtn = new Font("Segoe UI", 8.0f, FontStyle.Bold);
+            _fontSheetBtn = new Font("Segoe UI", 8.2f, FontStyle.Bold);
 
             _textBrush = new SolidBrush(FrostPalette.TextPrimary);
 
@@ -627,7 +615,7 @@ namespace FrostEyePlayer
 
             _searchBox = new TextBox();
             _searchBox.BorderStyle = BorderStyle.None;
-            _searchBox.Font = new Font("Segoe UI", 9f, FontStyle.Regular);
+            _searchBox.Font = new Font("Segoe UI", 9.2f, FontStyle.Regular);
             _searchBox.BackColor = FrostPalette.SearchBg(_settings.Theme);
             _searchBox.ForeColor = FrostPalette.TextPrimary;
             _searchBox.Text = string.Empty;
@@ -1557,7 +1545,7 @@ namespace FrostEyePlayer
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
                 string theme = _settings.Theme;
                 _coverCache.ReleaseRetired();
@@ -1826,7 +1814,7 @@ namespace FrostEyePlayer
             {
                 float ty = cy + 132f + (1f - titleT) * 14f - exitEase * 6f;
                 string word = "EYEPLAYER";
-                using (Font tf = PickCleanFont(12.5f, FontStyle.Regular))
+                using (Font tf = new Font("Segoe UI", 13.0f, FontStyle.Bold))
                 using (SolidBrush tb = new SolidBrush(Color.FromArgb((int)(244 * titleAlpha), 248, 255)))
                 {
                     float track = 7.5f;
@@ -2130,8 +2118,8 @@ namespace FrostEyePlayer
 
         private void DrawLeftLibraryPanel(Graphics g, string theme, Color accent, float alphaMul)
         {
-            int bgA = (int)(224 * alphaMul);
-            int brA = (int)(22 * alphaMul);
+            int bgA = (int)(238 * alphaMul);
+            int brA = (int)(32 * alphaMul);
             int txtA = (int)(255 * alphaMul);
 
             using (GraphicsPath p = FrostPaintHelper.CreateRoundedPath(_panelRect, 18))
@@ -2139,14 +2127,30 @@ namespace FrostEyePlayer
             using (Pen border = new Pen(FrostPalette.GlassCardBorder(brA), 1f))
             {
                 g.FillPath(bg, p);
+                GraphicsState sheenClip = g.Save();
+                g.SetClip(p, CombineMode.Intersect);
+                Rectangle topGlow = new Rectangle(_panelRect.X, _panelRect.Y, _panelRect.Width, 64);
+                using (LinearGradientBrush sheen = new LinearGradientBrush(
+                    topGlow,
+                    Color.FromArgb((int)(20 * alphaMul), 255, 255, 255),
+                    Color.FromArgb(0, 255, 255, 255),
+                    LinearGradientMode.Vertical))
+                {
+                    g.FillRectangle(sheen, topGlow);
+                }
+                g.Restore(sheenClip);
                 g.DrawPath(border, p);
+                using (Pen topLine = new Pen(Color.FromArgb((int)(46 * alphaMul), 255, 255, 255), 1f))
+                {
+                    g.DrawLine(topLine, _panelRect.X + 20, _panelRect.Y + 1, _panelRect.Right - 20, _panelRect.Y + 1);
+                }
             }
 
             if (_brandLogo != null)
             {
                 InterpolationMode prevInterp = g.InterpolationMode;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(_brandLogo, new RectangleF(_panelRect.X + 15, _panelRect.Y + 13, 22, 22));
+                g.DrawImage(_brandLogo, new RectangleF(_panelRect.X + 15, _panelRect.Y + 13, 24, 24));
                 g.InterpolationMode = prevInterp;
             }
             else
@@ -2154,58 +2158,88 @@ namespace FrostEyePlayer
                 VectorIcons.Draw(g, VectorIconType.Eye, new RectangleF(_panelRect.X + 18, _panelRect.Y + 17, 15, 15),
                     Color.FromArgb(txtA, accent), 1.55f);
             }
-            DrawTextFast(g, "EyePlayer", _fontBrand, new Rectangle(_panelRect.X + 43, _panelRect.Y + 12, 118, 26),
+            DrawTextFast(g, "EyePlayer", _fontBrand, new Rectangle(_panelRect.X + 45, _panelRect.Y + 12, 126, 26),
                 Color.FromArgb(txtA, FrostPalette.TextPrimary), _sfLeft);
 
             if (_auth.IsAuthenticated && _auth.IsSessionExpired)
             {
-                DrawTextFast(g, "Сессия истекла", _fontBadge, new Rectangle(_panelRect.Right - 140, _panelRect.Y + 14, 122, 22),
-                    Color.FromArgb((int)(220 * alphaMul), 251, 191, 36), _sfRight);
+                Rectangle stPill = new Rectangle(_panelRect.Right - 134, _panelRect.Y + 14, 118, 22);
+                using (GraphicsPath stp = FrostPaintHelper.CreateRoundedPath(stPill, 11))
+                using (SolidBrush stb = new SolidBrush(Color.FromArgb((int)(34 * alphaMul), 251, 191, 36)))
+                using (Pen stPen = new Pen(Color.FromArgb((int)(72 * alphaMul), 251, 191, 36), 1f))
+                {
+                    g.FillPath(stb, stp);
+                    g.DrawPath(stPen, stp);
+                }
+                DrawTextFast(g, "Сессия истекла", _fontBadge, stPill,
+                    Color.FromArgb(txtA, 253, 211, 90), _sfCenter);
             }
             else if (_auth.IsAuthenticated)
             {
-                DrawTextFast(g, "YouTube подключён", _fontBadge, new Rectangle(_panelRect.Right - 140, _panelRect.Y + 14, 122, 22),
-                    Color.FromArgb((int)(200 * alphaMul), 110, 231, 183), _sfRight);
+                Rectangle stPill = new Rectangle(_panelRect.Right - 132, _panelRect.Y + 14, 116, 22);
+                using (GraphicsPath stp = FrostPaintHelper.CreateRoundedPath(stPill, 11))
+                using (SolidBrush stb = new SolidBrush(Color.FromArgb((int)(28 * alphaMul), 52, 211, 153)))
+                using (Pen stPen = new Pen(Color.FromArgb((int)(62 * alphaMul), 52, 211, 153), 1f))
+                {
+                    g.FillPath(stb, stp);
+                    g.DrawPath(stPen, stp);
+                }
+                using (SolidBrush dot = new SolidBrush(Color.FromArgb(txtA, 74, 222, 128)))
+                {
+                    g.FillEllipse(dot, stPill.X + 10, stPill.Y + 8, 6, 6);
+                }
+                DrawTextFast(g, "YouTube OK", _fontBadge, new Rectangle(stPill.X + 16, stPill.Y, stPill.Width - 22, stPill.Height),
+                    Color.FromArgb(txtA, 134, 239, 172), _sfCenter);
             }
 
             // Search Pill
             using (GraphicsPath sp = FrostPaintHelper.CreateRoundedPath(_searchPillRect, 16))
-            using (SolidBrush sb = new SolidBrush(Color.FromArgb((int)(242 * alphaMul), FrostPalette.SearchBg(theme))))
-            using (Pen spPen = new Pen(Color.FromArgb((int)((_searchBox.Focused ? 85 : 24) * alphaMul), 255, 255, 255), 1f))
+            using (SolidBrush sb = new SolidBrush(Color.FromArgb((int)(250 * alphaMul), FrostPalette.SearchBg(theme))))
+            using (Pen spPen = new Pen(_searchBox.Focused
+                ? Color.FromArgb((int)(140 * alphaMul), accent)
+                : Color.FromArgb((int)(34 * alphaMul), 255, 255, 255), 1f))
             {
                 g.FillPath(sb, sp);
                 g.DrawPath(spPen, sp);
             }
             VectorIcons.Draw(g, VectorIconType.Search, new RectangleF(_searchPillRect.X + 12, _searchPillRect.Y + 10, 13, 13),
-                Color.FromArgb(txtA, _searchBox.Focused ? accent : FrostPalette.TextSecondary), 1.55f);
+                Color.FromArgb(txtA, _searchBox.Focused ? accent : FrostPalette.TextSecondary), 1.65f);
 
             if (!string.IsNullOrEmpty(_searchBox.Text))
             {
                 VectorIcons.Draw(g, VectorIconType.ClearX, new RectangleF(_searchClearRect.X + 6, _searchClearRect.Y + 7, 10, 10),
-                    Color.FromArgb(txtA, _hoverHit == HitSearchClear ? FrostPalette.TextPrimary : FrostPalette.TextSecondary), 1.6f);
+                    Color.FromArgb(txtA, _hoverHit == HitSearchClear ? FrostPalette.TextPrimary : FrostPalette.TextSecondary), 1.7f);
             }
-            using (GraphicsPath srcPath = FrostPaintHelper.CreateRoundedPath(_searchSourceRect, 8))
-            using (SolidBrush srcBg = new SolidBrush(Color.FromArgb((int)((_searchMode == 2 ? 64 : (_hoverHit == HitSearchSource ? 42 : 24)) * alphaMul), _searchMode == 2 ? Color.FromArgb(255, 106, 43) : Color.White)))
+            using (GraphicsPath srcPath = FrostPaintHelper.CreateRoundedPath(_searchSourceRect, 9))
+            using (SolidBrush srcBg = new SolidBrush(Color.FromArgb((int)((_searchMode == 2 ? 78 : (_hoverHit == HitSearchSource ? 52 : 30)) * alphaMul), _searchMode == 2 ? Color.FromArgb(255, 106, 43) : Color.White)))
             {
                 g.FillPath(srcBg, srcPath);
             }
             DrawTextFast(g, Sources[_searchMode], _fontBadge, _searchSourceRect,
-                Color.FromArgb(txtA, _searchMode == 2 ? Color.FromArgb(255, 138, 76) : FrostPalette.TextSecondary), _sfCenter);
+                Color.FromArgb(txtA, _searchMode == 2 ? Color.FromArgb(255, 168, 112) : FrostPalette.TextPrimary), _sfCenter);
 
             // Segmented Pill Tab Bar
             using (GraphicsPath tbPath = FrostPaintHelper.CreateRoundedPath(_tabBarRect, 11))
-            using (SolidBrush tbBg = new SolidBrush(Color.FromArgb((int)(16 * alphaMul), 255, 255, 255)))
+            using (SolidBrush tbBg = new SolidBrush(Color.FromArgb((int)(20 * alphaMul), 255, 255, 255)))
+            using (Pen tbBorder = new Pen(Color.FromArgb((int)(18 * alphaMul), 255, 255, 255), 1f))
             {
                 g.FillPath(tbBg, tbPath);
+                g.DrawPath(tbBorder, tbPath);
             }
 
             if (_tabPillW > 6f)
             {
                 Rectangle pillRect = new Rectangle((int)Math.Round(_tabPillX), _tabBarRect.Y + 3, (int)Math.Round(_tabPillW), _tabBarRect.Height - 6);
                 using (GraphicsPath pp = FrostPaintHelper.CreateRoundedPath(pillRect, 8))
-                using (SolidBrush pb = new SolidBrush(Color.FromArgb((int)(34 * alphaMul), 255, 255, 255)))
+                using (LinearGradientBrush pb = new LinearGradientBrush(
+                    pillRect,
+                    Color.FromArgb((int)(56 * alphaMul), 255, 255, 255),
+                    Color.FromArgb((int)(34 * alphaMul), 255, 255, 255),
+                    LinearGradientMode.Vertical))
+                using (Pen pBorder = new Pen(Color.FromArgb((int)(46 * alphaMul), 255, 255, 255), 1f))
                 {
                     g.FillPath(pb, pp);
+                    g.DrawPath(pBorder, pp);
                 }
             }
 
@@ -2216,7 +2250,7 @@ namespace FrostEyePlayer
                 if (tr.IsEmpty) continue;
                 bool sel = (i == _activeTab);
                 bool hov = (_hoverHit == HitTab0 + i);
-                Color tc = sel ? FrostPalette.TextPrimary : (hov ? Color.FromArgb(210, 220, 232) : FrostPalette.TextSecondary);
+                Color tc = sel ? FrostPalette.TextPrimary : (hov ? Color.FromArgb(228, 234, 244) : FrostPalette.TextSecondary);
                 DrawTextFast(g, labels[i], sel ? _fontTabBold : _fontTab, tr, Color.FromArgb(txtA, tc), _sfCenter);
             }
 
@@ -2366,8 +2400,8 @@ namespace FrostEyePlayer
 
         private Rectangle GetMixRowRect(int index)
         {
-            int y = _listViewportRect.Y + 4 + index * MixRowH - (int)Math.Round(_scrollPos);
-            return new Rectangle(_listViewportRect.X + 8, y, _listViewportRect.Width - 20, MixRowH - 4);
+            int y = _listViewportRect.Y + 8 + index * MixRowH - (int)Math.Round(_scrollPos);
+            return new Rectangle(_listViewportRect.X + 8, y, _listViewportRect.Width - 20, MixRowH - 6);
         }
 
         private Rectangle GetTrackRowRect(int index)
@@ -2375,6 +2409,36 @@ namespace FrostEyePlayer
             int y = _listViewportRect.Y + 14 + index * TrackRowH - (int)Math.Round(_scrollPos);
             return new Rectangle(_listViewportRect.X + 8, y, _listViewportRect.Width - 20, TrackRowH - 2);
         }
+
+        private static readonly Color[] MixGradA = new Color[]
+        {
+            Color.FromArgb(56, 189, 248),
+            Color.FromArgb(168, 85, 247),
+            Color.FromArgb(244, 63, 94),
+            Color.FromArgb(20, 184, 166),
+            Color.FromArgb(236, 72, 153),
+            Color.FromArgb(99, 102, 241)
+        };
+
+        private static readonly Color[] MixGradB = new Color[]
+        {
+            Color.FromArgb(55, 48, 163),
+            Color.FromArgb(37, 99, 235),
+            Color.FromArgb(180, 83, 9),
+            Color.FromArgb(30, 64, 175),
+            Color.FromArgb(109, 40, 217),
+            Color.FromArgb(15, 118, 110)
+        };
+
+        private static readonly VectorIconType[] MixTileIcons = new VectorIconType[]
+        {
+            VectorIconType.Snowflake,
+            VectorIconType.Headphones,
+            VectorIconType.FlameCrimson,
+            VectorIconType.Play,
+            VectorIconType.StarFilled,
+            VectorIconType.Lyrics
+        };
 
         private void DrawSingleColMixCards(Graphics g, string theme, Color accent, float alphaMul, int txtA)
         {
@@ -2394,8 +2458,10 @@ namespace FrostEyePlayer
 
             HashSet<string> savedIds = GetSavedMixIds();
             Color gold = FrostPalette.FestiveGold(theme);
+            bool isObs = FrostPalette.IsObsidian(theme);
+            bool isCrim = FrostPalette.IsCrimson(theme);
 
-            int first = Math.Max(0, (int)_scrollPos / MixRowH);
+            int first = Math.Max(0, ((int)_scrollPos - 8) / MixRowH);
             int last = Math.Min(cards.Count - 1, ((int)_scrollPos + _listViewportRect.Height) / MixRowH + 1);
 
             for (int i = first; i <= last; i++)
@@ -2407,57 +2473,125 @@ namespace FrostEyePlayer
                 bool hover = (i == _hoverListIdx);
 
                 using (GraphicsPath path = FrostPaintHelper.CreateRoundedPath(r, 12))
-                using (SolidBrush bg = new SolidBrush(Color.FromArgb((int)((hover ? 22 : 9) * alphaMul), 255, 255, 255)))
+                using (SolidBrush bg = new SolidBrush(Color.FromArgb((int)((hover ? 30 : 14) * alphaMul), 255, 255, 255)))
+                using (Pen pen = new Pen(hover
+                    ? Color.FromArgb((int)(72 * alphaMul), accent)
+                    : Color.FromArgb((int)(18 * alphaMul), 255, 255, 255), 1f))
                 {
                     g.FillPath(bg, path);
+                    g.DrawPath(pen, path);
                     if (hover)
                     {
-                        using (Pen pen = new Pen(Color.FromArgb((int)(26 * alphaMul), 255, 255, 255), 1f))
+                        using (GraphicsPath barP = FrostPaintHelper.CreateRoundedPath(new Rectangle(r.X + 4, r.Y + 14, 3, r.Height - 28), 2))
+                        using (SolidBrush bar = new SolidBrush(Color.FromArgb((int)(235 * alphaMul), accent)))
                         {
-                            g.DrawPath(pen, path);
-                        }
-                        using (SolidBrush bar = new SolidBrush(Color.FromArgb((int)(220 * alphaMul), accent)))
-                        {
-                            g.FillRectangle(bar, r.X + 4, r.Y + 14, 2, r.Height - 28);
+                            g.FillPath(bar, barP);
                         }
                     }
                 }
 
+                // Curated 44x44 Gradient Artwork Tile
+                Rectangle tile = new Rectangle(r.X + 11, r.Y + (r.Height - 44) / 2, 44, 44);
+                int gi = (i + (card.Category == "saved" ? 4 : (card.Category == "local" ? 1 : 0))) % MixGradA.Length;
+                Color cA = MixGradA[gi];
+                Color cB = MixGradB[gi];
+                if (isObs)
+                {
+                    cA = Color.FromArgb((cA.R + 72) / 2, (cA.G + 78) / 2, (cA.B + 92) / 2);
+                    cB = Color.FromArgb((cB.R + 28) / 2, (cB.G + 30) / 2, (cB.B + 40) / 2);
+                }
+                else if (isCrim)
+                {
+                    cA = Color.FromArgb(Math.Min(255, (cA.R * 2 + 225) / 3), (cA.G * 2 + 48) / 3, (cA.B * 2 + 92) / 3);
+                    cB = Color.FromArgb((cB.R + 68) / 2, (cB.G + 14) / 2, (cB.B + 32) / 2);
+                }
+                if (i == 0 && _activeTab == 0)
+                {
+                    cA = isObs ? Color.FromArgb(92, 102, 122) : (isCrim ? Color.FromArgb(225, 68, 102) : Color.FromArgb(56, 189, 248));
+                    cB = isObs ? Color.FromArgb(30, 34, 46) : (isCrim ? Color.FromArgb(95, 22, 54) : Color.FromArgb(49, 46, 129));
+                }
+
+                using (GraphicsPath tp = FrostPaintHelper.CreateRoundedPath(tile, 10))
+                using (LinearGradientBrush tg = new LinearGradientBrush(
+                    tile,
+                    Color.FromArgb(txtA, cA),
+                    Color.FromArgb(txtA, cB),
+                    LinearGradientMode.ForwardDiagonal))
+                using (Pen tBorder = new Pen(Color.FromArgb((int)((hover ? 85 : 38) * alphaMul), 255, 255, 255), 1f))
+                {
+                    g.FillPath(tg, tp);
+                    GraphicsState tc = g.Save();
+                    g.SetClip(tp, CombineMode.Intersect);
+                    Rectangle gloss = new Rectangle(tile.X, tile.Y, tile.Width, tile.Height / 2);
+                    using (LinearGradientBrush gl = new LinearGradientBrush(gloss,
+                        Color.FromArgb((int)(56 * alphaMul), 255, 255, 255),
+                        Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                    {
+                        g.FillRectangle(gl, gloss);
+                    }
+                    g.Restore(tc);
+                    g.DrawPath(tBorder, tp);
+                }
+                VectorIconType tileIcon = card.Category == "local"
+                    ? VectorIconType.Headphones
+                    : (card.Category == "saved" ? VectorIconType.StarFilled : MixTileIcons[i % MixTileIcons.Length]);
+                VectorIcons.Draw(g, tileIcon, new RectangleF(tile.X + 12, tile.Y + 12, 20, 20),
+                    Color.FromArgb(txtA, Color.FromArgb(248, 250, 255)), 1.7f);
+
                 string chip = "МИКС";
                 Color chipCol = gold;
-                if (card.Category == "local") { chip = "МОЙ ПЛЕЙЛИСТ"; chipCol = accent; }
+                if (card.Category == "local") { chip = "МОЙ"; chipCol = accent; }
                 else if (card.Category == "my_mix" || card.Category == "home_mix") { chip = "ДЖЕМ"; chipCol = accent; }
                 else if (card.Category == "playlist") { chip = "ПЛЕЙЛИСТ"; chipCol = accent; }
                 else if (card.Category == "saved") { chip = "ИЗБРАННОЕ"; chipCol = gold; }
 
-                int chipW = Math.Max(42, (int)Math.Ceiling(g.MeasureString(chip, _fontBadge).Width) + 12);
-                Rectangle chipRect = new Rectangle(r.X + 16, r.Y + 8, chipW, 15);
+                int textX = tile.Right + 12;
+                int textW = Math.Max(40, r.Right - textX - 36);
+                int chipW = Math.Max(36, (int)Math.Ceiling(g.MeasureString(chip, _fontBadge).Width) + 10);
+                Rectangle chipRect = new Rectangle(textX, r.Y + 8, chipW, 15);
                 using (GraphicsPath cp = FrostPaintHelper.CreateRoundedPath(chipRect, 5))
-                using (SolidBrush cb = new SolidBrush(Color.FromArgb((int)(24 * alphaMul), chipCol)))
+                using (SolidBrush cb = new SolidBrush(Color.FromArgb((int)(34 * alphaMul), chipCol)))
                 {
                     g.FillPath(cb, cp);
                 }
-                DrawTextFast(g, chip, _fontBadge, chipRect,
-                    Color.FromArgb(txtA, chipCol), _sfCenter);
+                DrawTextFast(g, chip, _fontBadge, chipRect, Color.FromArgb(txtA, chipCol), _sfCenter);
 
-                DrawTextFast(g, card.Title, _fontTitle, new Rectangle(r.X + 16, r.Y + 25, r.Width - 54, 19),
+                DrawTextFast(g, card.Title, _fontTitle, new Rectangle(textX, r.Y + 25, textW, 20),
                     Color.FromArgb(txtA, FrostPalette.TextPrimary), _sfLeft);
 
-                DrawTextFast(g, card.Subtitle, _fontSub, new Rectangle(r.X + 16, r.Y + 44, r.Width - 54, 15),
-                    Color.FromArgb((int)(txtA * 0.78f), FrostPalette.TextSecondary), _sfLeft);
+                DrawTextFast(g, card.Subtitle, _fontSub, new Rectangle(textX, r.Y + 44, textW, 17),
+                    Color.FromArgb((int)(txtA * 0.90f), FrostPalette.TextSecondary), _sfLeft);
 
                 if (card.Category != "local")
                 {
                     bool saved = savedIds.Contains(card.Id);
                     if (saved || hover)
                     {
+                        Rectangle starR = new Rectangle(r.Right - 32, r.Y + (r.Height - 24) / 2, 24, 24);
+                        if (hover)
+                        {
+                            using (SolidBrush sb = new SolidBrush(Color.FromArgb((int)(24 * alphaMul), 255, 255, 255)))
+                            {
+                                g.FillEllipse(sb, starR);
+                            }
+                        }
                         VectorIcons.Draw(g, saved ? VectorIconType.StarFilled : VectorIconType.StarOutline,
-                            new RectangleF(r.Right - 28, r.Y + 23, 14, 14),
-                            Color.FromArgb(txtA, saved ? gold : FrostPalette.TextSecondary), 1.45f);
+                            new RectangleF(starR.X + 5, starR.Y + 5, 14, 14),
+                            Color.FromArgb(txtA, saved ? gold : FrostPalette.TextSecondary), 1.55f);
                     }
                 }
             }
 
+            var view = _listViewportRect;
+            if (view.Width > 0 && view.Height > 32)
+            {
+                var top = new Rectangle(view.X, view.Y, view.Width, 10);
+                var bottom = new Rectangle(view.X, view.Bottom - 16, view.Width, 16);
+                Color bgc = FrostPalette.GlassCardBg(theme, txtA);
+                Color clear = Color.FromArgb(0, bgc);
+                using (var mask = new LinearGradientBrush(top, bgc, clear, LinearGradientMode.Vertical)) g.FillRectangle(mask, top);
+                using (var mask = new LinearGradientBrush(bottom, clear, bgc, LinearGradientMode.Vertical)) g.FillRectangle(mask, bottom);
+            }
             DrawScrollbar(g, alphaMul);
         }
 
@@ -2501,12 +2635,16 @@ namespace FrostEyePlayer
 
                 if (showActions || isDragged)
                 {
-                    using (GraphicsPath rp = FrostPaintHelper.CreateRoundedPath(r, 10))
+                    using (GraphicsPath rp = FrostPaintHelper.CreateRoundedPath(r, 11))
                     using (SolidBrush rb = new SolidBrush(isDragged
-                        ? Color.FromArgb((int)(46 * alphaMul), accent)
-                        : (isActive ? Color.FromArgb((int)(34 * alphaMul), accent) : Color.FromArgb((int)(16 * alphaMul), 255, 255, 255))))
+                        ? Color.FromArgb((int)(54 * alphaMul), accent)
+                        : (isActive ? Color.FromArgb((int)(38 * alphaMul), accent) : Color.FromArgb((int)(22 * alphaMul), 255, 255, 255))))
+                    using (Pen rPen = new Pen(isActive
+                        ? Color.FromArgb((int)(72 * alphaMul), accent)
+                        : Color.FromArgb((int)(24 * alphaMul), 255, 255, 255), 1f))
                     {
                         g.FillPath(rb, rp);
+                        g.DrawPath(rPen, rp);
                     }
                 }
 
@@ -2671,6 +2809,11 @@ namespace FrostEyePlayer
                     int blockX = heroCx - blockW / 2;
                     Rectangle coverRect = new Rectangle(blockX, heroY + 2, 38, 38);
                     DrawRoundedCover(g, cover, coverRect, 8, dockTxtA);
+                    using (GraphicsPath cRingP = FrostPaintHelper.CreateRoundedPath(coverRect, 8))
+                    using (Pen cRing = new Pen(Color.FromArgb((int)(52 * dockA), 255, 255, 255), 1f))
+                    {
+                        g.DrawPath(cRing, cRingP);
+                    }
 
                     Rectangle titleRect = new Rectangle(blockX + 46, heroY, measuredW, 24);
                     Rectangle subRect = new Rectangle(blockX + 46, heroY + 23, measuredW, 18);
@@ -2687,9 +2830,9 @@ namespace FrostEyePlayer
 
                 // Floating Player Capsule
                 using (GraphicsPath dockPath = FrostPaintHelper.CreateRoundedPath(_dockRect, 22))
-                using (SolidBrush dockBg = new SolidBrush(FrostPalette.GlassCardBg(theme, (int)(236 * dockA))))
-                using (Pen dockBorder = new Pen(FrostPalette.GlassCardBorder((int)(28 * dockA)), 1f))
-                using (Pen dockTopSheen = new Pen(Color.FromArgb((int)(52 * dockA), 255, 255, 255), 1f))
+                using (SolidBrush dockBg = new SolidBrush(FrostPalette.GlassCardBg(theme, (int)(242 * dockA))))
+                using (Pen dockBorder = new Pen(FrostPalette.GlassCardBorder((int)(38 * dockA)), 1f))
+                using (Pen dockTopSheen = new Pen(Color.FromArgb((int)(68 * dockA), 255, 255, 255), 1f))
                 {
                     g.FillPath(dockBg, dockPath);
                     g.DrawPath(dockBorder, dockPath);
@@ -2933,7 +3076,7 @@ namespace FrostEyePlayer
                     Positions = new float[] { 0, edge, 1 - edge, 1 },
                     Colors = new Color[] { offset > 0 ? clear : color, color, color, clear }
                 };
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                 g.DrawString(text, font, ink, new RectangleF(x1, rect.Y, measuredW + 12, rect.Height), _sfMarquee);
                 if (x2 < rect.Right) g.DrawString(text, font, ink, new RectangleF(x2, rect.Y, measuredW + 12, rect.Height), _sfMarquee);
             }
@@ -3165,11 +3308,15 @@ namespace FrostEyePlayer
             Rectangle sr = new Rectangle(_sheetRect.X, _sheetRect.Y + slideY, _sheetRect.Width, _sheetRect.Height);
 
             using (GraphicsPath sp = FrostPaintHelper.CreateRoundedPath(sr, 18))
-            using (SolidBrush sBg = new SolidBrush(Color.FromArgb((int)(246 * a), FrostPalette.GlassCardBg(theme, 255))))
-            using (Pen sBorder = new Pen(Color.FromArgb((int)(34 * a), 255, 255, 255), 1f))
+            using (SolidBrush sBg = new SolidBrush(Color.FromArgb((int)(250 * a), FrostPalette.GlassCardBg(theme, 255))))
+            using (Pen sBorder = new Pen(Color.FromArgb((int)(46 * a), 255, 255, 255), 1f))
             {
                 g.FillPath(sBg, sp);
                 g.DrawPath(sBorder, sp);
+                using (Pen topLine = new Pen(Color.FromArgb((int)(62 * a), 255, 255, 255), 1f))
+                {
+                    g.DrawLine(topLine, sr.X + 20, sr.Y + 1, sr.Right - 20, sr.Y + 1);
+                }
             }
 
             DrawTextFast(g, "Настройки", _fontHeroTitle, new Rectangle(sr.X + 24, sr.Y + 14, 180, 28),
@@ -3200,9 +3347,17 @@ namespace FrostEyePlayer
                         ? (_auth.IsSessionExpired ? Color.FromArgb(txtA, 251, 191, 36) : Color.FromArgb(txtA, 110, 231, 183))
                         : Color.FromArgb(txtA, FrostPalette.TextSecondary);
                 }
-                DrawTextFast(g, "Аккаунт YouTube", _fontTitle, new Rectangle(sr.X + 24, sr.Y + 90, 240, 20),
+                Rectangle accCard = new Rectangle(sr.X + 18, sr.Y + 86, sr.Width - 36, 78);
+                using (GraphicsPath acp = FrostPaintHelper.CreateRoundedPath(accCard, 12))
+                using (SolidBrush acb = new SolidBrush(Color.FromArgb((int)(16 * a), 255, 255, 255)))
+                using (Pen acPen = new Pen(Color.FromArgb((int)(22 * a), 255, 255, 255), 1f))
+                {
+                    g.FillPath(acb, acp);
+                    g.DrawPath(acPen, acp);
+                }
+                DrawTextFast(g, "Аккаунт YouTube", _fontTitle, new Rectangle(sr.X + 28, sr.Y + 91, 240, 20),
                     Color.FromArgb(txtA, FrostPalette.TextPrimary), _sfLeft);
-                DrawTextFast(g, authStatus, _fontSub, new Rectangle(sr.X + 24, sr.Y + 109, sr.Width - 48, 18),
+                DrawTextFast(g, authStatus, _fontSub, new Rectangle(sr.X + 28, sr.Y + 110, sr.Width - 56, 18),
                     authCol, _sfLeft);
 
                 DrawSheetButton(g, OffsetRect(_setChromeRect, slideY), _chromeLoginBusy ? "Отменить вход" : "Войти в YouTube", _hoverHit == HitSetChrome, true, accent, a);
@@ -3297,8 +3452,8 @@ namespace FrostEyePlayer
 
         private void DrawSheetButton(Graphics g, Rectangle rect, string text, bool hover, bool active, Color accent, float alphaMul)
         {
-            int fillA = active ? (int)(44 * alphaMul) : (hover ? (int)(32 * alphaMul) : (int)(16 * alphaMul));
-            int borderA = active ? (int)(135 * alphaMul) : (hover ? (int)(60 * alphaMul) : (int)(26 * alphaMul));
+            int fillA = active ? (int)(48 * alphaMul) : (hover ? (int)(36 * alphaMul) : (int)(19 * alphaMul));
+            int borderA = active ? (int)(155 * alphaMul) : (hover ? (int)(72 * alphaMul) : (int)(32 * alphaMul));
             Color fillCol = active ? Color.FromArgb(fillA, accent) : Color.FromArgb(fillA, 255, 255, 255);
             Color borderCol = active ? Color.FromArgb(borderA, accent) : Color.FromArgb(borderA, 255, 255, 255);
 
@@ -3309,7 +3464,8 @@ namespace FrostEyePlayer
                 g.FillPath(b, p);
                 g.DrawPath(pen, p);
             }
-            DrawTextFast(g, text, _fontSheetBtn, rect, Color.FromArgb((int)(255 * alphaMul), FrostPalette.TextPrimary), _sfCenter);
+            Rectangle txtR = new Rectangle(rect.X + 4, rect.Y, Math.Max(4, rect.Width - 8), rect.Height);
+            DrawTextFast(g, text, _fontSheetBtn, txtR, Color.FromArgb((int)(255 * alphaMul), FrostPalette.TextPrimary), _sfCenter);
         }
 
         private void DrawToggleRow(Graphics g, int x, int y, string label, Rectangle swRect, float amt, Color accent, float alphaMul)
@@ -3321,24 +3477,30 @@ namespace FrostEyePlayer
 
         private static void DrawSwitchPill(Graphics g, Rectangle swRect, float amt, Color accent, float alphaMul)
         {
-            int r = (int)Lerp(46f, accent.R, amt);
-            int gr = (int)Lerp(52f, accent.G, amt);
-            int b = (int)Lerp(66f, accent.B, amt);
+            // Refined soft-glass switch: subtle dark capsule when off, tasteful muted accent when on
+            int onR = (int)(accent.R * 0.84f + 22f);
+            int onG = (int)(accent.G * 0.84f + 22f);
+            int onB = (int)(accent.B * 0.84f + 26f);
+            int r = (int)Lerp(42f, onR, amt);
+            int gr = (int)Lerp(46f, onG, amt);
+            int b = (int)Lerp(58f, onB, amt);
 
             using (GraphicsPath p = FrostPaintHelper.CreateRoundedPath(swRect, swRect.Height / 2))
-            using (SolidBrush bg = new SolidBrush(Color.FromArgb((int)(220 * alphaMul), r, gr, b)))
+            using (SolidBrush bg = new SolidBrush(Color.FromArgb((int)(Lerp(190f, 224f, amt) * alphaMul), r, gr, b)))
+            using (Pen brd = new Pen(Color.FromArgb((int)(Lerp(36f, 70f, amt) * alphaMul), 255, 255, 255), 1f))
             {
                 g.FillPath(bg, p);
+                g.DrawPath(brd, p);
             }
 
-            int knobSz = swRect.Height - 4;
-            int knobX = swRect.X + 2 + (int)Math.Round(amt * (swRect.Width - knobSz - 4));
+            int knobSz = swRect.Height - 6;
+            int knobX = swRect.X + 3 + (int)Math.Round(amt * (swRect.Width - knobSz - 6));
             Color knobColor = (amt > 0.6f && accent.GetBrightness() > 0.72f)
-                ? Color.FromArgb((int)(255 * alphaMul), 14, 16, 20)
-                : Color.FromArgb((int)(255 * alphaMul), 245, 248, 252);
+                ? Color.FromArgb((int)(255 * alphaMul), 16, 18, 24)
+                : Color.FromArgb((int)(255 * alphaMul), 248, 250, 254);
             using (SolidBrush knob = new SolidBrush(knobColor))
             {
-                g.FillEllipse(knob, knobX, swRect.Y + 2, knobSz, knobSz);
+                g.FillEllipse(knob, knobX, swRect.Y + 3, knobSz, knobSz);
             }
         }
 
@@ -6501,7 +6663,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.3.1)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.3.2)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -6570,7 +6732,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.3.1";
+            const string currentVersion = "1.3.2";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
