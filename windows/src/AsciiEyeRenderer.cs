@@ -10,12 +10,12 @@ namespace FrostEyePlayer
     public class AsciiEyeRenderer : IDisposable
     {
         private const int CellW = 6;
-        private const int CellH = 10;
-        private const int RampCount = 16;
-        private const int SnowGlyphOffset = 16;
+        private const int CellH = 6;
+        private const int RampCount = 32;
+        private const int SnowGlyphOffset = 32;
         private const int SnowGlyphCount = 4;
         private const int TotalGlyphs = RampCount + SnowGlyphCount;
-        private const int SnowflakeCount = 55;
+        private const int SnowflakeCount = 44;
 
         private const int ThemeFrost = 0;
         private const int ThemeCrimson = 1;
@@ -559,14 +559,16 @@ namespace FrostEyePlayer
                             lum = Clamp(sclShade * 0.92f + reflection * 0.7f, 0.04f, 1.0f);
                         }
 
-                        int glyphIdx = (int)(lum * (RampCount - 1) + 0.5f);
-                        if (glyphIdx < 1 && lum > 0.02f) glyphIdx = 1;
+                        // Smooth continuous halftone dot radius & soft sclera contrast (zero moire shimmer!)
+                        float dotLum = (float)Math.Pow(Clamp(lum, 0f, 1f), 0.74);
+                        int glyphIdx = (int)(dotLum * (RampCount - 1) + 0.5f);
+                        if (glyphIdx < 1 && lum > 0.025f) glyphIdx = 1;
                         if (glyphIdx >= RampCount) glyphIdx = RampCount - 1;
 
                         int fgArgb = (255 << 24)
-                            | (ClampByte((int)(rCol * 255f)) << 16)
-                            | (ClampByte((int)(gCol * 255f)) << 8)
-                            | ClampByte((int)(bCol * 255f));
+                            | (ClampByte((int)(rCol * 242f)) << 16)
+                            | (ClampByte((int)(gCol * 244f)) << 8)
+                            | ClampByte((int)(bCol * 252f));
 
                         BlitGlyph(glyphIdx, gx * CellW, pyStart, fgArgb);
                     }
@@ -595,20 +597,21 @@ namespace FrostEyePlayer
                             float skinWave = 0.5f + 0.5f * (float)Math.Sin(ex * 7.5f + ey * 9.0f + _time * 0.35f);
                             float skinLum = Clamp((env * (0.28f + skinWave * 0.14f) + rimHighlight * env) * creaseShadow * closedSeam + (hash - 0.5f) * 0.06f, 0.0f, 0.72f);
 
-                            if (skinLum > 0.055f)
+                            if (skinLum > 0.045f)
                             {
-                                int glyphIdx = (int)(skinLum * (RampCount - 1) + 0.5f);
+                                float softSkin = (float)Math.Pow(Clamp(skinLum, 0f, 1f), 0.85);
+                                int glyphIdx = (int)(softSkin * (RampCount - 1) * 0.78f + 0.5f);
                                 if (glyphIdx < 1) glyphIdx = 1;
                                 if (glyphIdx >= RampCount) glyphIdx = RampCount - 1;
 
-                                float tintR = themeMode == ThemeCrimson ? 0.90f : (themeMode == ThemeFrost ? 0.80f : 0.88f);
-                                float tintG = themeMode == ThemeCrimson ? 0.78f : (themeMode == ThemeFrost ? 0.86f : 0.88f);
-                                float tintB = themeMode == ThemeCrimson ? 0.80f : (themeMode == ThemeFrost ? 0.96f : 0.91f);
+                                float tintR = themeMode == ThemeCrimson ? 0.88f : (themeMode == ThemeFrost ? 0.78f : 0.86f);
+                                float tintG = themeMode == ThemeCrimson ? 0.74f : (themeMode == ThemeFrost ? 0.84f : 0.87f);
+                                float tintB = themeMode == ThemeCrimson ? 0.78f : (themeMode == ThemeFrost ? 0.96f : 0.91f);
 
                                 int fgArgb = (255 << 24)
-                                    | (ClampByte((int)(skinLum * 215f * tintR)) << 16)
-                                    | (ClampByte((int)(skinLum * 215f * tintG)) << 8)
-                                    | ClampByte((int)(skinLum * 215f * tintB));
+                                    | (ClampByte((int)(skinLum * 195f * tintR)) << 16)
+                                    | (ClampByte((int)(skinLum * 195f * tintG)) << 8)
+                                    | ClampByte((int)(skinLum * 195f * tintB));
 
                                 BlitGlyph(glyphIdx, gx * CellW, pyStart, fgArgb);
                             }
@@ -804,53 +807,61 @@ namespace FrostEyePlayer
 
         private static byte[][] BuildGlyphAtlas()
         {
-            char[] glyphs = new char[TotalGlyphs]
-            {
-                ' ', '.', ':', '\'', '-', '=', '+', '*', '/', 'c', 'o', 'x', '#', '%', '@', 'M',
-                '*', '+', '·', '°'
-            };
-
-            // 2x supersampled Consolas atlas: crisp, sharp, legible ASCII typography on large monitors!
-            int sw = CellW * 2;
-            int sh = CellH * 2;
+            // 32-level silky-smooth anti-aliased OLED halftone dot matrix (6x6 square cells).
+            // Eliminates harsh letter noise, pixelation, and moire shimmer on large monitors.
             byte[][] atlas = new byte[TotalGlyphs][];
-            using (Bitmap hi = new Bitmap(sw, sh, PixelFormat.Format32bppArgb))
-            using (Graphics hg = Graphics.FromImage(hi))
-            using (Bitmap lo = new Bitmap(CellW, CellH, PixelFormat.Format32bppArgb))
-            using (Graphics lg = Graphics.FromImage(lo))
-            using (Font font = new Font("Consolas", 20.6f, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (StringFormat fmt = new StringFormat(StringFormat.GenericTypographic))
-            {
-                hg.TextRenderingHint = TextRenderingHint.AntiAlias;
-                hg.SmoothingMode = SmoothingMode.HighQuality;
-                lg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                lg.SmoothingMode = SmoothingMode.HighQuality;
-                fmt.Alignment = StringAlignment.Center;
-                fmt.LineAlignment = StringAlignment.Center;
+            float cx = (CellW - 1) * 0.5f;
+            float cy = (CellH - 1) * 0.5f;
+            float maxRad = CellW * 0.455f; // ~2.73px leaves soft velvet breathing space between dots
 
-                for (int i = 0; i < TotalGlyphs; i++)
+            for (int i = 0; i < RampCount; i++)
+            {
+                byte[] mask = new byte[CellW * CellH];
+                if (i > 0)
                 {
-                    byte[] mask = new byte[CellW * CellH];
-                    if (glyphs[i] != ' ')
+                    float t = i / (float)(RampCount - 1);
+                    float rad = 0.55f + (maxRad - 0.55f) * t;
+                    // Gentle opacity ramp keeps dim orbital dots whisper-soft
+                    float opacity = 0.34f + 0.66f * (float)Math.Pow(t, 0.70);
+                    for (int y = 0; y < CellH; y++)
                     {
-                        hg.Clear(Color.Black);
-                        hg.DrawString(glyphs[i].ToString(), font, Brushes.White, new RectangleF(0f, 0f, sw, sh), fmt);
-                        lg.Clear(Color.Black);
-                        lg.DrawImage(hi, new Rectangle(0, 0, CellW, CellH));
-                        for (int y = 0; y < CellH; y++)
+                        float dy = y - cy;
+                        for (int x = 0; x < CellW; x++)
                         {
-                            for (int x = 0; x < CellW; x++)
-                            {
-                                Color c = lo.GetPixel(x, y);
-                                double lum = Math.Max(c.R, Math.Max(c.G, c.B)) / 255.0;
-                                // Gentle gamma lift keeps fine strokes razor-sharp on dark displays
-                                int lifted = (int)Math.Round(Math.Pow(lum, 0.78) * 255.0);
-                                mask[y * CellW + x] = (byte)ClampByte(lifted);
-                            }
+                            float dx = x - cx;
+                            float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+                            // Soft 1.3px anti-aliased feather edge
+                            float cov = Clamp((rad - dist + 0.72f) / 1.15f, 0f, 1f);
+                            // Smoothstep edge falloff for velvety look
+                            cov = cov * cov * (3f - 2f * cov);
+                            mask[y * CellW + x] = (byte)ClampByte((int)Math.Round(cov * opacity * 255f));
                         }
                     }
-                    atlas[i] = mask;
                 }
+                atlas[i] = mask;
+            }
+
+            // 4 soft drifting micro-bokeh dots replacing jagged ASCII snowflake glyphs
+            float[] snowRads = new float[] { 0.85f, 1.15f, 1.45f, 1.85f };
+            float[] snowOps = new float[] { 0.45f, 0.58f, 0.72f, 0.86f };
+            for (int s = 0; s < SnowGlyphCount; s++)
+            {
+                byte[] mask = new byte[CellW * CellH];
+                float rad = snowRads[s];
+                float op = snowOps[s];
+                for (int y = 0; y < CellH; y++)
+                {
+                    float dy = y - cy;
+                    for (int x = 0; x < CellW; x++)
+                    {
+                        float dx = x - cx;
+                        float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+                        float cov = Clamp((rad - dist + 0.85f) / 1.25f, 0f, 1f);
+                        cov = cov * cov * (3f - 2f * cov);
+                        mask[y * CellW + x] = (byte)ClampByte((int)Math.Round(cov * op * 255f));
+                    }
+                }
+                atlas[SnowGlyphOffset + s] = mask;
             }
             return atlas;
         }

@@ -6652,7 +6652,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.3.6)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.3.7)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -6721,7 +6721,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.3.6";
+            const string currentVersion = "1.3.7";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
