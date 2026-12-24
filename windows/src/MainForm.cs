@@ -1664,21 +1664,120 @@ namespace FrostEyePlayer
             int h = ClientSize.Height;
             if (w <= 0 || h <= 0) return;
             float t = _ambientTime;
-            using (SolidBrush sb = new SolidBrush(Color.White))
+            bool active = _isPlaying && !_isPaused;
+
+            // 1. Seamless circular corner ambient glows (PathGradientBrush -> ZERO rectangular seams!)
+            int stX = _stageRect.X;
+            int stW = Math.Max(200, _stageRect.Width);
+            Rectangle trEll = new Rectangle(w - 300, -210, 560, 480);
+            using (GraphicsPath trp = new GraphicsPath())
             {
-                for (int i = 0; i < 24; i++)
+                trp.AddEllipse(trEll);
+                using (PathGradientBrush trb = new PathGradientBrush(trp))
+                {
+                    trb.CenterColor = Color.FromArgb(active ? 30 : 18, accent);
+                    trb.SurroundColors = new Color[] { Color.FromArgb(0, accent) };
+                    g.FillEllipse(trb, trEll);
+                }
+            }
+            Rectangle blEll = new Rectangle(stX - 240, h - 250, 520, 440);
+            using (GraphicsPath blp = new GraphicsPath())
+            {
+                blp.AddEllipse(blEll);
+                using (PathGradientBrush blb = new PathGradientBrush(blp))
+                {
+                    blb.CenterColor = Color.FromArgb(active ? 22 : 14, accent);
+                    blb.SurroundColors = new Color[] { Color.FromArgb(0, accent) };
+                    g.FillEllipse(blb, blEll);
+                }
+            }
+
+            // 2. Layered deep-space twinkling stars & delicate 4-point cross-sparkles across edges
+            using (SolidBrush sb = new SolidBrush(Color.White))
+            using (Pen sparklePen = new Pen(Color.White, 1.0f))
+            {
+                for (int i = 0; i < 38; i++)
                 {
                     float seed = i * 1.6180339f;
                     float xBase = ((seed * 347.3f) % 1f);
                     float yBase = ((seed * 619.7f) % 1f);
-                    float speed = 0.008f + (i % 5) * 0.003f;
-                    float px = (float)((xBase + Math.Sin(t * 0.35 + seed * 6.0) * 0.018) * w);
+                    float speed = 0.004f + (i % 5) * 0.0022f;
+                    float px = stX + (float)((xBase + Math.Sin(t * 0.28 + seed * 6.0) * 0.012) * stW);
                     float py = (float)(((yBase - t * speed) % 1.0 + 1.0) % 1.0 * h);
-                    float pulse = 0.5f + 0.5f * (float)Math.Sin(t * (0.9f + (i % 4) * 0.3f) + seed * 9.0);
-                    int alpha = (int)(16 + pulse * 44);
-                    float r = 0.9f + (i % 3) * 0.55f;
-                    sb.Color = (i % 4 == 0) ? Color.FromArgb(alpha, accent) : Color.FromArgb(alpha, 238, 242, 248);
+                    float pulse = 0.5f + 0.5f * (float)Math.Sin(t * (1.0f + (i % 5) * 0.28f) + seed * 9.0);
+                    int alpha = (int)(18 + pulse * (active ? 68 : 48));
+                    float r = 0.8f + (i % 3) * 0.45f;
+                    Color sc = (i % 3 == 0) ? Color.FromArgb(alpha, accent) : Color.FromArgb(alpha, 238, 244, 255);
+                    sb.Color = sc;
                     g.FillEllipse(sb, px - r, py - r, r * 2f, r * 2f);
+
+                    // Delicate 4-point diamond flare on brightest edge stars
+                    if (i % 4 == 0 && pulse > 0.62f)
+                    {
+                        float arm = 3.5f + (pulse - 0.62f) * 14f;
+                        sparklePen.Color = Color.FromArgb((int)(alpha * 0.85f), sc.R, sc.G, sc.B);
+                        g.DrawLine(sparklePen, px - arm, py, px + arm, py);
+                        g.DrawLine(sparklePen, px, py - arm, px, py + arm);
+                    }
+                }
+            }
+
+            // 3. Flowing diagonal shooting stars ("звёздопадения") along outer edges of the stage!
+            // Staggered lanes frame top, right, bottom-left, and left flanks without crowding the eye center.
+            float speedMul = active ? 1.18f : 0.85f;
+            float[] startX = new float[] { 0.82f, 0.26f, 0.96f, 0.48f, 0.14f, 0.90f, 0.62f };
+            float[] startY = new float[] { -0.06f, -0.08f, 0.18f, -0.10f, 0.28f, 0.52f, -0.05f };
+            float[] periods = new float[] { 4.8f, 6.2f, 5.4f, 7.1f, 6.6f, 5.9f, 7.8f };
+            float[] offsets = new float[] { 0.2f, 1.9f, 3.1f, 0.7f, 4.3f, 2.5f, 5.2f };
+            float[] lengths = new float[] { 128f, 96f, 118f, 106f, 88f, 112f, 134f };
+
+            const float dirX = -0.82f;
+            const float dirY = 0.57f;
+
+            for (int m = 0; m < startX.Length; m++)
+            {
+                float cyc = ((t * speedMul + offsets[m]) % periods[m]) / periods[m];
+                // Active travel window (~42% of cycle), calm natural pause between streaks
+                if (cyc > 0.42f) continue;
+                float u = cyc / 0.42f;
+                float fade = (float)Math.Sin(u * Math.PI);
+                if (fade < 0.04f) continue;
+
+                float travel = u * (Math.Max(stW, h) * 0.62f);
+                float hx = stX + startX[m] * stW + dirX * travel;
+                float hy = startY[m] * h + dirY * travel;
+                float tailLen = lengths[m] * (0.55f + 0.45f * fade);
+                float tx = hx - dirX * tailLen;
+                float ty = hy - dirY * tailLen;
+
+                int headA = (int)(fade * (active ? 225 : 175));
+                Color headCol = Color.FromArgb(headA, 248, 252, 255);
+                Color midCol = Color.FromArgb((int)(headA * 0.55f), accent);
+                Color tailCol = Color.FromArgb(0, accent);
+
+                using (LinearGradientBrush tb = new LinearGradientBrush(
+                    new PointF(hx, hy), new PointF(tx, ty), headCol, tailCol))
+                {
+                    ColorBlend cb = new ColorBlend(3);
+                    cb.Positions = new float[] { 0f, 0.28f, 1f };
+                    cb.Colors = new Color[] { headCol, midCol, tailCol };
+                    tb.InterpolationColors = cb;
+                    using (Pen mp = new Pen(tb, m % 2 == 0 ? 1.85f : 1.35f))
+                    {
+                        mp.StartCap = LineCap.Round;
+                        mp.EndCap = LineCap.Round;
+                        g.DrawLine(mp, hx, hy, tx, ty);
+                    }
+                }
+
+                // Soft glowing comet head halo
+                using (SolidBrush halo = new SolidBrush(Color.FromArgb((int)(headA * 0.38f), accent)))
+                using (SolidBrush core = new SolidBrush(Color.FromArgb(headA, 255, 255, 255)))
+                {
+                    float hr = m % 2 == 0 ? 5.0f : 3.8f;
+                    float cr = m % 2 == 0 ? 1.9f : 1.4f;
+                    g.FillEllipse(halo, hx - hr, hy - hr, hr * 2f, hr * 2f);
+                    g.FillEllipse(core, hx - cr, hy - cr, cr * 2f, cr * 2f);
                 }
             }
         }
@@ -1958,38 +2057,7 @@ namespace FrostEyePlayer
             float ampScale = active ? (1.0f + _audioMeter.Level * 0.90f) : 0.24f;
             float rotBase = _ambientTime * (active ? (0.42f + _audioMeter.Level * 0.58f) : 0.16f);
 
-            // 0. Orbiting spatial constellation network behind the eye (adds rich depth instead of empty black!)
-            const int starCount = 12;
-            PointF[] cPts = new PointF[starCount];
-            for (int i = 0; i < starCount; i++)
-            {
-                double a = (i * (2.0 * Math.PI) / starCount) + rotBase * ((i % 2 == 0) ? 0.30 : -0.22);
-                float rx = baseRx * (1.18f + (i % 3) * 0.18f);
-                float ry = baseRy * (1.20f + ((i + 1) % 3) * 0.18f);
-                cPts[i] = new PointF(cx + (float)Math.Cos(a) * rx, cy + (float)Math.Sin(a) * ry);
-            }
-            int lineA = (int)((active ? 32 : 18) * _swEyeVisAmt);
-            if (lineA > 2)
-            {
-                using (Pen linkPen = new Pen(Color.FromArgb(lineA, accent), 0.85f))
-                using (SolidBrush nodeBr = new SolidBrush(Color.FromArgb(Math.Min(180, lineA * 3), 230, 238, 255)))
-                {
-                    for (int i = 0; i < starCount; i++)
-                    {
-                        int n = (i + 1) % starCount;
-                        float dx = cPts[i].X - cPts[n].X;
-                        float dy = cPts[i].Y - cPts[n].Y;
-                        if (dx * dx + dy * dy < 185f * 185f)
-                        {
-                            g.DrawLine(linkPen, cPts[i], cPts[n]);
-                        }
-                        float nr = (i % 3 == 0) ? 2.1f : 1.4f;
-                        g.FillEllipse(nodeBr, cPts[i].X - nr, cPts[i].Y - nr, nr * 2f, nr * 2f);
-                    }
-                }
-            }
-
-            // 1. Luxury Apple/Leica optical reticle: dashed calibration ring + dual counter-rotating arcs + cardinal ticks
+            // Clean balanced Apple/Leica optical reticle hugging the velvet eye (zero broken sticks!)
             float orbitR = baseRx * 0.86f + (active ? _audioMeter.BassPulse * 11f : 0f);
             float orbitR2 = orbitR * 1.13f;
             int arcA = (int)((active ? Math.Min(165, 68 + (int)(_audioMeter.Level * 85f)) : 56) * _swEyeVisAmt);
@@ -2493,7 +2561,7 @@ namespace FrostEyePlayer
             {
                 string subInfo = GetHeaderSummaryText();
                 int infoRight = _activeTab == 3 ? (_searchTracks.Count > 0 ? _subAct2Rect.Left - 8 : _panelRect.Right - 16) : _subAct1Rect.Left - 8;
-                DrawTextFast(g, subInfo, _fontSub, new Rectangle(_panelRect.X + 18, _tabBarRect.Bottom + 10, Math.Max(60, infoRight - (_panelRect.X + 18)), 24),
+                DrawTextFast(g, subInfo, _fontSub, new Rectangle(_panelRect.X + 16, _tabBarRect.Bottom + 10, Math.Max(60, infoRight - (_panelRect.X + 16)), 24),
                     Color.FromArgb(txtA, FrostPalette.TextSecondary), _sfLeft);
 
                 if (_activeTab == 0)
@@ -2614,14 +2682,17 @@ namespace FrostEyePlayer
 
         private Rectangle GetMixRowRect(int index)
         {
+            // Strict Swiss-grid alignment matching _searchPillRect & _tabBarRect (_panelRect.X + 16 .. Right - 16)!
+            int rx = _panelRect.X + 16;
+            int rw = Math.Max(80, _panelRect.Width - 32);
             int heroExtra = (_activeTab == 0) ? 26 : 0;
             if (_activeTab == 0 && index == 0)
             {
-                int hy = _listViewportRect.Y + 8 - (int)Math.Round(_scrollPos);
-                return new Rectangle(_listViewportRect.X + 8, hy, _listViewportRect.Width - 20, MixRowH + heroExtra - 4);
+                int hy = _listViewportRect.Y + 6 - (int)Math.Round(_scrollPos);
+                return new Rectangle(rx, hy, rw, MixRowH + heroExtra - 4);
             }
-            int y = _listViewportRect.Y + 8 + heroExtra + index * MixRowH - (int)Math.Round(_scrollPos);
-            return new Rectangle(_listViewportRect.X + 8, y, _listViewportRect.Width - 20, MixRowH - 6);
+            int y = _listViewportRect.Y + 10 + heroExtra + index * MixRowH - (int)Math.Round(_scrollPos);
+            return new Rectangle(rx, y, rw, MixRowH - 6);
         }
 
         private Rectangle GetTrackRowRect(int index)
@@ -2662,42 +2733,38 @@ namespace FrostEyePlayer
 
                 if (isHero)
                 {
-                    // Apple Music 2026 Liquid Glass Featured Hero Card for "Мой джем"
+                    // Clean Apple Music 2026 Liquid Glass Featured Hero Card (zero broken top lines!)
                     using (GraphicsPath hp = FrostPaintHelper.CreateRoundedPath(r, 15))
                     using (LinearGradientBrush hbg = new LinearGradientBrush(
                         r,
-                        Color.FromArgb((int)((hover ? 66 : 44) * alphaMul), accent),
-                        Color.FromArgb((int)((hover ? 26 : 14) * alphaMul), 255, 255, 255),
+                        Color.FromArgb((int)((hover ? 66 : 42) * alphaMul), accent),
+                        Color.FromArgb((int)((hover ? 26 : 12) * alphaMul), 255, 255, 255),
                         LinearGradientMode.ForwardDiagonal))
                     using (Pen hPen = new Pen(hover
-                        ? Color.FromArgb((int)(135 * alphaMul), accent)
-                        : Color.FromArgb((int)(56 * alphaMul), accent), 1f))
+                        ? Color.FromArgb((int)(145 * alphaMul), accent)
+                        : Color.FromArgb((int)(62 * alphaMul), accent), 1f))
                     {
                         g.FillPath(hbg, hp);
                         g.DrawPath(hPen, hp);
-                        using (Pen hTop = new Pen(Color.FromArgb((int)(78 * alphaMul), 255, 255, 255), 1f))
-                        {
-                            g.DrawLine(hTop, r.X + 16, r.Y + 1, r.Right - 16, r.Y + 1);
-                        }
                     }
 
-                    int textX = r.X + 18;
-                    int rightSpace = 56;
+                    int textX = r.X + 16;
+                    int textW = Math.Max(40, r.Width - 16 - 58);
                     DrawTextFast(g, "ПЕРСОНАЛЬНЫЙ ПОТОК", _fontBadge,
-                        new Rectangle(textX, r.Y + 14, r.Width - rightSpace - 18, 14),
+                        new Rectangle(textX, r.Y + 14, textW, 14),
                         Color.FromArgb(txtA, accent), _sfLeft);
 
                     DrawTextFast(g, card.Title, _fontBrand,
-                        new Rectangle(textX, r.Y + 28, r.Width - rightSpace - 18, 24),
+                        new Rectangle(textX, r.Y + 29, textW, 24),
                         Color.FromArgb(txtA, FrostPalette.TextPrimary), _sfLeft);
 
                     DrawTextFast(g, card.Subtitle, _fontSub,
-                        new Rectangle(textX, r.Y + 52, r.Width - rightSpace - 18, 17),
+                        new Rectangle(textX, r.Y + 53, textW, 17),
                         Color.FromArgb((int)(txtA * 0.90f), FrostPalette.TextSecondary), _sfLeft);
 
-                    // Clean minimal Apple-style frosted play circle on right of hero card
-                    Rectangle playC = new Rectangle(r.Right - 46, r.Y + (r.Height - 32) / 2, 32, 32);
-                    using (SolidBrush pcBg = new SolidBrush(Color.FromArgb(txtA, hover ? 255 : 240, hover ? 255 : 244, hover ? 255 : 252)))
+                    // Clean minimal Apple-style frosted play circle aligned cleanly inside right gutter
+                    Rectangle playC = new Rectangle(r.Right - 48, r.Y + (r.Height - 32) / 2, 32, 32);
+                    using (SolidBrush pcBg = new SolidBrush(Color.FromArgb(txtA, hover ? 255 : 242, hover ? 255 : 245, hover ? 255 : 252)))
                     {
                         g.FillEllipse(pcBg, playC);
                     }
@@ -2707,7 +2774,7 @@ namespace FrostEyePlayer
                 }
                 else
                 {
-                    // Sleek Apple/Linear borderless-feeling floating glass rows (zero repetitive boxes!)
+                    // Sleek Apple/Linear borderless floating glass rows locked to exact vertical grid
                     if (hover)
                     {
                         using (GraphicsPath path = FrostPaintHelper.CreateRoundedPath(r, 12))
@@ -2716,7 +2783,7 @@ namespace FrostEyePlayer
                             Color.FromArgb((int)(34 * alphaMul), 255, 255, 255),
                             Color.FromArgb((int)(18 * alphaMul), accent),
                             LinearGradientMode.Horizontal))
-                        using (Pen pen = new Pen(Color.FromArgb((int)(52 * alphaMul), accent), 1f))
+                        using (Pen pen = new Pen(Color.FromArgb((int)(56 * alphaMul), accent), 1f))
                         {
                             g.FillPath(bg, path);
                             g.DrawPath(pen, path);
@@ -2728,16 +2795,15 @@ namespace FrostEyePlayer
                     }
                     else if (i > (heroExtra > 0 ? 1 : 0))
                     {
-                        // Whisper-thin indented hairline divider separating open Apple rows
                         using (Pen sep = new Pen(Color.FromArgb((int)(14 * alphaMul), 255, 255, 255), 1f))
                         {
-                            g.DrawLine(sep, r.X + 42, r.Y - 2, r.Right - 10, r.Y - 2);
+                            g.DrawLine(sep, r.X + 42, r.Y - 2, r.Right - 14, r.Y - 2);
                         }
                     }
 
                     string idxText = (i + 1).ToString("00");
-                    DrawTextFast(g, idxText, _fontMono, new Rectangle(r.X + 8, r.Y, 26, r.Height),
-                        Color.FromArgb((int)(txtA * (hover ? 0.95f : 0.36f)), hover ? accent : FrostPalette.TextSecondary), _sfCenter);
+                    DrawTextFast(g, idxText, _fontMono, new Rectangle(r.X + 16, r.Y, 22, r.Height),
+                        Color.FromArgb((int)(txtA * (hover ? 0.95f : 0.40f)), hover ? accent : FrostPalette.TextSecondary), _sfLeft);
 
                     string chip = "МИКС";
                     Color chipCol = gold;
@@ -2747,17 +2813,17 @@ namespace FrostEyePlayer
                     else if (card.Category == "saved") { chip = "ИЗБРАННОЕ"; chipCol = gold; }
 
                     int textX = r.X + 42;
-                    int rightPad = (saved || hover) ? 34 : 12;
-                    int tagW = 64;
-                    int titleW = Math.Max(40, r.Right - textX - rightPad - tagW);
+                    int rightEdge = r.Right - ((saved || hover) ? 36 : 14);
+                    int tagW = 66;
+                    int titleW = Math.Max(40, rightEdge - textX - tagW - 4);
 
                     DrawTextFast(g, card.Title, _fontTitle, new Rectangle(textX, r.Y + 9, titleW, 20),
                         Color.FromArgb(txtA, FrostPalette.TextPrimary), _sfLeft);
 
-                    DrawTextFast(g, chip, _fontBadge, new Rectangle(r.Right - rightPad - tagW, r.Y + 11, tagW, 16),
+                    DrawTextFast(g, chip, _fontBadge, new Rectangle(rightEdge - tagW, r.Y + 11, tagW, 16),
                         Color.FromArgb((int)(txtA * (hover ? 0.92f : 0.56f)), chipCol), _sfRight);
 
-                    DrawTextFast(g, card.Subtitle, _fontSub, new Rectangle(textX, r.Y + 29, Math.Max(40, r.Right - textX - rightPad), 17),
+                    DrawTextFast(g, card.Subtitle, _fontSub, new Rectangle(textX, r.Y + 29, Math.Max(40, rightEdge - textX), 17),
                         Color.FromArgb((int)(txtA * 0.85f), FrostPalette.TextSecondary), _sfLeft);
 
                     if (card.Category != "local" && (saved || hover))
@@ -2773,11 +2839,15 @@ namespace FrostEyePlayer
             var view = _listViewportRect;
             if (view.Width > 0 && view.Height > 32)
             {
-                var top = new Rectangle(view.X, view.Y, view.Width, 10);
-                var bottom = new Rectangle(view.X, view.Bottom - 16, view.Width, 16);
                 Color bgc = FrostPalette.GlassCardBg(theme, txtA);
                 Color clear = Color.FromArgb(0, bgc);
-                using (var mask = new LinearGradientBrush(top, bgc, clear, LinearGradientMode.Vertical)) g.FillRectangle(mask, top);
+                // Only apply top scroll fade when ACTUALLY scrolled so the Hero Card top border is NEVER clipped!
+                if (_scrollPos > 2f)
+                {
+                    var top = new Rectangle(view.X, view.Y, view.Width, 12);
+                    using (var mask = new LinearGradientBrush(top, bgc, clear, LinearGradientMode.Vertical)) g.FillRectangle(mask, top);
+                }
+                var bottom = new Rectangle(view.X, view.Bottom - 16, view.Width, 16);
                 using (var mask = new LinearGradientBrush(bottom, clear, bgc, LinearGradientMode.Vertical)) g.FillRectangle(mask, bottom);
             }
             DrawScrollbar(g, alphaMul);
@@ -6851,7 +6921,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.4.0)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.4.1)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -6920,7 +6990,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.4.0";
+            const string currentVersion = "1.4.1";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
