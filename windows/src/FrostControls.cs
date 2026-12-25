@@ -53,8 +53,8 @@ namespace FrostEyePlayer
 
         public static Color SearchBg(string theme)
         {
-            if (IsObsidian(theme)) return Color.FromArgb(24, 26, 34);
-            return IsCrimson(theme) ? Color.FromArgb(30, 20, 26) : Color.FromArgb(23, 27, 38);
+            if (IsObsidian(theme)) return Color.FromArgb(26, 28, 34);
+            return IsCrimson(theme) ? Color.FromArgb(32, 22, 28) : Color.FromArgb(24, 30, 42);
         }
 
         public static Color WindowBg(string theme)
