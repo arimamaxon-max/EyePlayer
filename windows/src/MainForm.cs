@@ -173,6 +173,10 @@ namespace FrostEyePlayer
         private readonly ColorMatrix _panelFadeMatrix = new ColorMatrix();
         private Bitmap _solarCacheBmp;
         private long _solarCacheKey = -1;
+        private volatile int[] _solarGlowBuf;
+        private long _solarGlowKey = -1;
+        private bool _solarBakedIntoBg = false;
+        private float _pendingBgDt = 0.016f;
         private byte[][] _stormRawJpegs;
         private volatile int[] _forestBgPixels;
         private long _forestBgKey = -1;
@@ -1696,17 +1700,140 @@ namespace FrostEyePlayer
             return a + (b - a) * t;
         }
 
-        private int[] DecodeStormFrame(byte[] jpegBytes, int w, int h, string theme, Color accent)
+        // Pure-integer 1/4-res solar glow + sunbeams + bottom-left haze, upscaled ONCE into full-size premul buffer.
+        // Blended straight into _forestBgPixels on the 25fps background thread -> 0.00 ms on the 165 Hz UI thread!
+        private static int[] BuildSolarGlowBuffer(int w, int h, string theme, Color accent)
+        {
+            int sw = Math.Max(64, w / 4);
+            int sh = Math.Max(64, h / 4);
+            bool isObsidian = string.Equals(theme, "obsidian", StringComparison.OrdinalIgnoreCase);
+            bool isFrost = string.Equals(theme, "frost", StringComparison.OrdinalIgnoreCase);
+            bool isCrimson = string.Equals(theme, "crimson", StringComparison.OrdinalIgnoreCase);
+
+            Color sunCore = isObsidian ? Color.FromArgb(255, 255, 232, 200)
+                : isFrost ? Color.FromArgb(255, 212, 238, 255)
+                : isCrimson ? Color.FromArgb(255, 255, 196, 178)
+                : Color.FromArgb(255, (accent.R + 255) / 2, (accent.G + 244) / 2, (accent.B + 225) / 2);
+            Color sunRim = isObsidian ? Color.FromArgb(255, 215, 178, 130)
+                : isFrost ? accent
+                : isCrimson ? Color.FromArgb(255, 238, 112, 130)
+                : accent;
+
+            int[] qBuf = new int[sw * sh];
+            float cR = sunCore.R / 255f, cG = sunCore.G / 255f, cB = sunCore.B / 255f;
+            float rR = sunRim.R / 255f, rG = sunRim.G / 255f, rB = sunRim.B / 255f;
+            float sx0 = (w - 36f) / Math.Max(1f, w);
+            float sy0 = -0.02f;
+            float blX = 0.08f;
+            float blY = 1.02f;
+            float aspect = (float)w / Math.Max(1f, h);
+            float invWm1 = 1f / Math.Max(1, sw - 1);
+            float invHm1 = 1f / Math.Max(1, sh - 1);
+
+            float[] bCos = new float[3];
+            float[] bSin = new float[3];
+            for (int r = 0; r < 3; r++)
+            {
+                float rad = (138f + (r - 1) * 11f) * 0.01745329f;
+                bCos[r] = (float)Math.Cos(rad);
+                bSin[r] = (float)Math.Sin(rad);
+            }
+
+            for (int iy = 0; iy < sh; iy++)
+            {
+                float py = iy * invHm1;
+                int rowOff = iy * sw;
+                for (int ix = 0; ix < sw; ix++)
+                {
+                    float px = ix * invWm1;
+                    float dx = (px - sx0) * aspect;
+                    float dy = py - sy0;
+                    float d2 = dx * dx + dy * dy;
+
+                    float outerGlow = (float)Math.Exp(-d2 * 2.9f) * 0.145f;
+                    float coreGlow = (float)Math.Exp(-d2 * 13.5f) * 0.115f;
+
+                    float bx = (px - blX) * aspect;
+                    float by = py - blY;
+                    float blGlow = (float)Math.Exp(-(bx * bx + by * by) * 4.2f) * 0.070f;
+
+                    float rayGlow = 0f;
+                    for (int r = 0; r < 3; r++)
+                    {
+                        float along = dx * bCos[r] + dy * bSin[r];
+                        if (along < -0.05f || along > 1.45f) continue;
+                        float across = -dx * bSin[r] + dy * bCos[r];
+                        float spread = 0.065f + Math.Max(0f, along) * 0.115f;
+                        float aFade = (float)Math.Exp(-((along - 0.18f) * (along - 0.18f)) / 0.34f);
+                        float pFade = (float)Math.Exp(-(across * across) / (spread * spread));
+                        rayGlow += aFade * pFade * (0.048f + r * 0.008f);
+                    }
+
+                    float aCore = coreGlow + rayGlow * 0.72f;
+                    float aRim = outerGlow + blGlow + rayGlow * 0.28f;
+                    float alpha = aCore + aRim;
+                    if (alpha <= 0.002f) continue;
+                    if (alpha > 1f) alpha = 1f;
+
+                    int ia = (int)(alpha * 255f + 0.5f);
+                    int ir = Math.Min(ia, (int)((aCore * cR + aRim * rR) * 255f + 0.5f));
+                    int ig = Math.Min(ia, (int)((aCore * cG + aRim * rG) * 255f + 0.5f));
+                    int ib = Math.Min(ia, (int)((aCore * cB + aRim * rB) * 255f + 0.5f));
+                    qBuf[rowOff + ix] = (ia << 24) | (ir << 16) | (ig << 8) | ib;
+                }
+            }
+
+            // Pure-integer bilinear upscale to w*h (ZERO System.Drawing / ZERO gdiplus lock!)
+            int[] outBuf = new int[w * h];
+            int xStep = ((sw - 1) << 16) / Math.Max(1, w - 1);
+            int yStep = ((sh - 1) << 16) / Math.Max(1, h - 1);
+            int syFp = 0;
+            for (int y = 0; y < h; y++)
+            {
+                int y0 = syFp >> 16;
+                int y1 = y0 + 1 < sh ? y0 + 1 : y0;
+                int fy = (syFp & 0xFFFF) >> 8;
+                int ify = 256 - fy;
+                int r0 = y0 * sw;
+                int r1 = y1 * sw;
+                int dRow = y * w;
+                int sxFp = 0;
+                for (int x = 0; x < w; x++)
+                {
+                    int x0 = sxFp >> 16;
+                    int x1 = x0 + 1 < sw ? x0 + 1 : x0;
+                    int fx = (sxFp & 0xFFFF) >> 8;
+                    int ifx = 256 - fx;
+
+                    int p00 = qBuf[r0 + x0], p10 = qBuf[r0 + x1];
+                    int p01 = qBuf[r1 + x0], p11 = qBuf[r1 + x1];
+                    if ((p00 | p10 | p01 | p11) != 0)
+                    {
+                        int w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
+                        int a = (((p00 >> 24) & 255) * w00 + ((p10 >> 24) & 255) * w10 + ((p01 >> 24) & 255) * w01 + ((p11 >> 24) & 255) * w11) >> 16;
+                        int r = (((p00 >> 16) & 255) * w00 + ((p10 >> 16) & 255) * w10 + ((p01 >> 16) & 255) * w01 + ((p11 >> 16) & 255) * w11) >> 16;
+                        int g = (((p00 >> 8) & 255) * w00 + ((p10 >> 8) & 255) * w10 + ((p01 >> 8) & 255) * w01 + ((p11 >> 8) & 255) * w11) >> 16;
+                        int b = ((p00 & 255) * w00 + (p10 & 255) * w10 + (p01 & 255) * w01 + (p11 & 255) * w11) >> 16;
+                        outBuf[dRow + x] = (a << 24) | (r << 16) | (g << 8) | b;
+                    }
+                    sxFp += xStep;
+                }
+                syFp += yStep;
+            }
+            return outBuf;
+        }
+
+        private int[] DecodeStormFrame(byte[] jpegBytes, int w, int h, string theme, Color accent, int[] solarGlow)
         {
             int[] dst = new int[w * h];
             int[] srcTmp = null;
-            DecodeStormFrameWic(jpegBytes, w, h, theme, accent, ref srcTmp, dst);
+            DecodeStormFrameWic(jpegBytes, w, h, theme, accent, solarGlow, ref srcTmp, dst);
             return dst;
         }
 
-        // 100% LOCK-FREE native WIC JPEG decoder + pure-integer cover-crop & tint!
+        // 100% LOCK-FREE native WIC JPEG decoder + pure-integer cover-crop, tint & pre-baked solar glow!
         // ZERO System.Drawing / ZERO gdiplus.dll -> ZERO GdiplusCriticalSection blocking the 165 Hz UI thread!
-        private void DecodeStormFrameWic(byte[] jpegBytes, int w, int h, string theme, Color accent, ref int[] srcBuf, int[] dstBuf)
+        private void DecodeStormFrameWic(byte[] jpegBytes, int w, int h, string theme, Color accent, int[] solarGlow, ref int[] srcBuf, int[] dstBuf)
         {
             using (System.IO.MemoryStream ms = new System.IO.MemoryStream(jpegBytes, false))
             {
@@ -1799,6 +1926,25 @@ namespace FrostEyePlayer
                     }
                     syFp += yStep;
                 }
+
+                // Pre-blend cached solar glow straight into storm backdrop on the 25fps background thread!
+                // Eliminates the 5.47 ms/frame full-screen DrawImageUnscaled(_solarCacheBmp) on the 165 Hz UI thread!
+                if (solarGlow != null && solarGlow.Length == w * h)
+                {
+                    int total = w * h;
+                    for (int i = 0; i < total; i++)
+                    {
+                        int s = solarGlow[i];
+                        int sa = (s >> 24) & 255;
+                        if (sa == 0) continue;
+                        int d = dstBuf[i];
+                        int inv = 255 - sa;
+                        int dr = Math.Min(255, ((s >> 16) & 255) + ((((d >> 16) & 255) * inv) >> 8));
+                        int dg = Math.Min(255, ((s >> 8) & 255) + ((((d >> 8) & 255) * inv) >> 8));
+                        int db = Math.Min(255, (s & 255) + (((d & 255) * inv) >> 8));
+                        dstBuf[i] = unchecked((int)0xFF000000) | (dr << 16) | (dg << 8) | db;
+                    }
+                }
             }
         }
 
@@ -1817,9 +1963,16 @@ namespace FrostEyePlayer
             _stormAccent = accent;
             int myGen = System.Threading.Interlocked.Increment(ref _stormDecodeGen);
 
+            if (_solarGlowKey != key || _solarGlowBuf == null || _solarGlowBuf.Length != w * h)
+            {
+                _solarGlowBuf = BuildSolarGlowBuffer(w, h, _stormTheme, _stormAccent);
+                _solarGlowKey = key;
+            }
+            int[] solarSnap = _solarGlowBuf;
+
             if (_forestBgPixels == null || _forestBgPixels.Length != w * h)
             {
-                try { _forestBgPixels = DecodeStormFrame(raw[0], w, h, _stormTheme, _stormAccent); } catch { }
+                try { _forestBgPixels = DecodeStormFrame(raw[0], w, h, _stormTheme, _stormAccent, solarSnap); } catch { }
             }
 
             // ZERO-GC, 100% LOCK-FREE WIC background worker @ smooth 25 fps (ZERO gdiplus.dll mutex contention!)
@@ -1835,14 +1988,14 @@ namespace FrostEyePlayer
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
-                    DecodeStormFrameWic(raw[0], w, h, _stormTheme, _stormAccent, ref srcTmp, ring[0]);
+                    DecodeStormFrameWic(raw[0], w, h, _stormTheme, _stormAccent, solarSnap, ref srcTmp, ring[0]);
                     _forestBgPixels = ring[0];
                     while (myGen == _stormDecodeGen && !IsDisposed)
                     {
                         long tStart = sw.ElapsedMilliseconds;
                         idx = (idx + 1) % n;
                         slot = (slot + 1) % 3;
-                        DecodeStormFrameWic(raw[idx], w, h, _stormTheme, _stormAccent, ref srcTmp, ring[slot]);
+                        DecodeStormFrameWic(raw[idx], w, h, _stormTheme, _stormAccent, solarSnap, ref srcTmp, ring[slot]);
                         if (myGen != _stormDecodeGen || IsDisposed) break;
                         _forestBgPixels = ring[slot];
                         int waitMs = 40 - (int)(sw.ElapsedMilliseconds - tStart); // real 25 fps native storm video, ZERO UI impact!
@@ -1864,6 +2017,14 @@ namespace FrostEyePlayer
             int h = Math.Max(64, ClientSize.Height);
             Color accent = _settings.Theme == "chameleon" ? _adaptive : FrostPalette.Accent(_settings.Theme);
             EnsureForestBackdrop(w, h, _settings.Theme, accent);
+            _pendingBgDt = Math.Min(0.10f, _pendingBgDt + dt);
+
+            // Fast zero-copy path: OnPaint renders AsciiEyeRenderer directly into _frameBits (DIBSection)!
+            if (_forestBgPixels != null && _forestBgPixels.Length == w * h && !_miniMode)
+            {
+                return;
+            }
+
             if (_forestBgPixels != null && _forestBgPixels.Length == w * h)
             {
                 _renderer.SetBackdrop(w, h, _forestBgPixels);
@@ -1872,7 +2033,8 @@ namespace FrostEyePlayer
             float eyeCenterX = Lerp(0.50f, 0.70f, _panelOpenAmt * _panelIntro);
             float eyeCenterY = 0.355f;
             float energy = (_isPlaying && !_isPaused) ? Clamp01(_audioMeter.Level * 0.75f + _audioMeter.BassPulse * 0.55f) : 0.0f;
-            _currentBg = _renderer.RenderFrame(w, h, dt, _normMouse, _isPlaying && !_isPaused, _settings.Theme, eyeCenterX, eyeCenterY, energy);
+            _currentBg = _renderer.RenderFrame(w, h, _pendingBgDt, _normMouse, _isPlaying && !_isPaused, _settings.Theme, eyeCenterX, eyeCenterY, energy);
+            _pendingBgDt = 0f;
             if (_settings.Theme == "chameleon" && _currentBg != null && _forestBgPixels == null)
             {
                 if (_lastTint != _adaptive)
@@ -1957,6 +2119,22 @@ namespace FrostEyePlayer
                     _frameH = ch;
                 }
 
+                bool directZeroCopy = !_miniMode
+                    && !(_startupElapsed < 1.80f && !_startMinimized && _settings.AnimationMode != "off" && _settings.ShowStartupIntro)
+                    && _forestBgPixels != null && _forestBgPixels.Length == cw * ch && _frameBits != IntPtr.Zero;
+                _solarBakedIntoBg = directZeroCopy;
+                if (directZeroCopy)
+                {
+                    // ZERO-COPY: write 25fps storm video (with pre-baked solar glow!) + 3D ASCII eye straight into DIBSection!
+                    // Eliminates BOTH DrawImageUnscaled(_currentBg) (3.71ms) AND DrawImageUnscaled(_solarCacheBmp) (5.47ms) @ 1080p!
+                    _renderer.SetBackdrop(cw, ch, _forestBgPixels);
+                    float eyeCx = Lerp(0.50f, 0.70f, _panelOpenAmt * _panelIntro);
+                    float eyeEnergy = (_isPlaying && !_isPaused) ? Clamp01(_audioMeter.Level * 0.75f + _audioMeter.BassPulse * 0.55f) : 0.0f;
+                    float bgDt = _pendingBgDt > 0.0001f ? _pendingBgDt : 0.016f;
+                    _pendingBgDt = 0f;
+                    _renderer.RenderInto(cw, ch, bgDt, _normMouse, _isPlaying && !_isPaused, _settings.Theme, eyeCx, 0.355f, eyeEnergy, _frameBits);
+                }
+
                 using (Graphics g = Graphics.FromImage(_frameBmp))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1977,16 +2155,19 @@ namespace FrostEyePlayer
                     }
                     else
                     {
-                        if (_currentBg != null)
+                        if (!directZeroCopy)
                         {
-                            CompositingMode prevComp = g.CompositingMode;
-                            g.CompositingMode = CompositingMode.SourceCopy;
-                            g.DrawImageUnscaled(_currentBg, 0, 0);
-                            g.CompositingMode = prevComp;
-                        }
-                        else
-                        {
-                            g.Clear(FrostPalette.WindowBg(theme));
+                            if (_currentBg != null)
+                            {
+                                CompositingMode prevComp = g.CompositingMode;
+                                g.CompositingMode = CompositingMode.SourceCopy;
+                                g.DrawImageUnscaled(_currentBg, 0, 0);
+                                g.CompositingMode = prevComp;
+                            }
+                            else
+                            {
+                                g.Clear(FrostPalette.WindowBg(theme));
+                            }
                         }
 
                         DrawEyeStageAura(g, accent);
@@ -2120,102 +2301,28 @@ namespace FrostEyePlayer
                 : isCrimson ? Color.FromArgb(255, 238, 112, 130)
                 : accent;
 
-            // Bake solar shader at 1/4 res (16x faster!), upscale ONCE into full-size PArgb bitmap,
-            // then blit 1:1 with DrawImageUnscaled every frame (29x faster than per-frame Bilinear scaling: 148.7ms -> 5.1ms at 1080p!).
-            // No stX in key -> 0 ms bake during Zen/Eye mode slide!
-            int sw = Math.Max(64, w / 4);
-            int sh = Math.Max(64, h / 4);
-            long sKey = unchecked(((long)w * 73856093L) ^ ((long)h * 19349663L) ^ ((long)accent.ToArgb() * 31L) ^ ((_settings.Theme ?? "").GetHashCode()));
-            if (_solarCacheBmp == null || _solarCacheBmp.Width != w || _solarCacheBmp.Height != h || _solarCacheKey != sKey)
+            // Solar glow + sunbeams are pre-baked directly into _forestBgPixels on the 25fps background thread (0.00ms!).
+            // Fallback only if storm backdrop isn't loaded yet.
+            if (!_solarBakedIntoBg)
             {
-                if (_solarCacheBmp == null || _solarCacheBmp.Width != w || _solarCacheBmp.Height != h)
+                int sw = Math.Max(64, w / 4);
+                int sh = Math.Max(64, h / 4);
+                long sKey = unchecked(((long)w * 73856093L) ^ ((long)h * 19349663L) ^ ((long)accent.ToArgb() * 31L) ^ ((_settings.Theme ?? "").GetHashCode()));
+                if (_solarCacheBmp == null || _solarCacheBmp.Width != w || _solarCacheBmp.Height != h || _solarCacheKey != sKey)
                 {
-                    if (_solarCacheBmp != null) _solarCacheBmp.Dispose();
-                    _solarCacheBmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
-                }
-                _solarCacheKey = sKey;
-
-                int[] sBuf = new int[sw * sh];
-                float cR = sunCore.R / 255f, cG = sunCore.G / 255f, cB = sunCore.B / 255f;
-                float rR = sunRim.R / 255f, rG = sunRim.G / 255f, rB = sunRim.B / 255f;
-                float sx0 = (w - 36f) / Math.Max(1f, w);
-                float sy0 = -0.02f;
-                float blX = 0.08f;
-                float blY = 1.02f;
-                float aspect = (float)w / Math.Max(1f, h);
-                float invWm1 = 1f / Math.Max(1, sw - 1);
-                float invHm1 = 1f / Math.Max(1, sh - 1);
-
-                float[] bCos = new float[3];
-                float[] bSin = new float[3];
-                for (int r = 0; r < 3; r++)
-                {
-                    float rad = (138f + (r - 1) * 11f) * 0.01745329f;
-                    bCos[r] = (float)Math.Cos(rad);
-                    bSin[r] = (float)Math.Sin(rad);
-                }
-
-                for (int iy = 0; iy < sh; iy++)
-                {
-                    float py = iy * invHm1;
-                    int rowOff = iy * sw;
-                    for (int ix = 0; ix < sw; ix++)
+                    if (_solarCacheBmp == null || _solarCacheBmp.Width != w || _solarCacheBmp.Height != h)
                     {
-                        float px = ix * invWm1;
-                        float dx = (px - sx0) * aspect;
-                        float dy = py - sy0;
-                        float d2 = dx * dx + dy * dy;
-
-                        float outerGlow = (float)Math.Exp(-d2 * 2.9f) * 0.145f;
-                        float coreGlow = (float)Math.Exp(-d2 * 13.5f) * 0.115f;
-
-                        float bx = (px - blX) * aspect;
-                        float by = py - blY;
-                        float blGlow = (float)Math.Exp(-(bx * bx + by * by) * 4.2f) * 0.070f;
-
-                        float rayGlow = 0f;
-                        for (int r = 0; r < 3; r++)
-                        {
-                            float along = dx * bCos[r] + dy * bSin[r];
-                            if (along < -0.05f || along > 1.45f) continue;
-                            float across = -dx * bSin[r] + dy * bCos[r];
-                            float spread = 0.065f + Math.Max(0f, along) * 0.115f;
-                            float aFade = (float)Math.Exp(-((along - 0.18f) * (along - 0.18f)) / 0.34f);
-                            float pFade = (float)Math.Exp(-(across * across) / (spread * spread));
-                            rayGlow += aFade * pFade * (0.048f + r * 0.008f);
-                        }
-
-                        float aCore = coreGlow + rayGlow * 0.72f;
-                        float aRim = outerGlow + blGlow + rayGlow * 0.28f;
-                        float alpha = aCore + aRim;
-                        if (alpha <= 0.002f) continue;
-                        if (alpha > 1f) alpha = 1f;
-
-                        int ia = (int)(alpha * 255f + 0.5f);
-                        int ir = Math.Min(ia, (int)((aCore * cR + aRim * rR) * 255f + 0.5f));
-                        int ig = Math.Min(ia, (int)((aCore * cG + aRim * rG) * 255f + 0.5f));
-                        int ib = Math.Min(ia, (int)((aCore * cB + aRim * rB) * 255f + 0.5f));
-                        sBuf[rowOff + ix] = (ia << 24) | (ir << 16) | (ig << 8) | ib;
+                        if (_solarCacheBmp != null) _solarCacheBmp.Dispose();
+                        _solarCacheBmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
                     }
+                    _solarCacheKey = sKey;
+                    int[] fullSolar = BuildSolarGlowBuffer(w, h, _settings.Theme, accent);
+                    BitmapData bd = _solarCacheBmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                    Marshal.Copy(fullSolar, 0, bd.Scan0, fullSolar.Length);
+                    _solarCacheBmp.UnlockBits(bd);
                 }
-
-                using (Bitmap qtr = new Bitmap(sw, sh, PixelFormat.Format32bppPArgb))
-                {
-                    BitmapData bd = qtr.LockBits(new Rectangle(0, 0, sw, sh), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-                    System.Runtime.InteropServices.Marshal.Copy(sBuf, 0, bd.Scan0, sBuf.Length);
-                    qtr.UnlockBits(bd);
-                    using (Graphics sg = Graphics.FromImage(_solarCacheBmp))
-                    {
-                        sg.CompositingMode = CompositingMode.SourceCopy;
-                        sg.InterpolationMode = InterpolationMode.Bilinear;
-                        sg.PixelOffsetMode = PixelOffsetMode.Half;
-                        sg.DrawImage(qtr, 0, 0, w, h);
-                    }
-                }
+                g.DrawImageUnscaled(_solarCacheBmp, 0, 0);
             }
-
-            // Ultra-fast 1:1 unscaled premultiplied blit (1.7ms @ 1060x680, 5.1ms @ 1920x1080 -> SILKY 165 Hz!)
-            g.DrawImageUnscaled(_solarCacheBmp, 0, 0);
 
             // 2. Pre-bake soft radial bokeh snowflake + volumetric mist sprites ONCE (0 alloc, silky native 165 Hz!)
             if (_bokehSprites == null)

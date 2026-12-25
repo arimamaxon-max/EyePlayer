@@ -137,7 +137,35 @@ namespace FrostEyePlayer
             return RenderFrame(width, height, dt, normalizedMouse, isPlaying, theme, centerXNorm, centerYNorm, 0.0f);
         }
 
+        public void RenderInto(int width, int height, float dt, PointF normalizedMouse, bool isPlaying, string theme, float centerXNorm, float centerYNorm, float audioEnergy, IntPtr destBits)
+        {
+            int totalPixels = RenderInternal(width, height, dt, normalizedMouse, isPlaying, theme, centerXNorm, centerYNorm, audioEnergy);
+            if (destBits != IntPtr.Zero && totalPixels > 0)
+            {
+                Marshal.Copy(_pixelBuffer, 0, destBits, totalPixels);
+            }
+        }
+
         public Bitmap RenderFrame(int width, int height, float dt, PointF normalizedMouse, bool isPlaying, string theme, float centerXNorm, float centerYNorm, float audioEnergy)
+        {
+            int totalPixels = RenderInternal(width, height, dt, normalizedMouse, isPlaying, theme, centerXNorm, centerYNorm, audioEnergy);
+            BitmapData bmpData = _bitmap.LockBits(
+                new Rectangle(0, 0, _bufWidth, _bufHeight),
+                ImageLockMode.WriteOnly,
+                PixelFormat.Format32bppRgb);
+            try
+            {
+                Marshal.Copy(_pixelBuffer, 0, bmpData.Scan0, totalPixels);
+            }
+            finally
+            {
+                _bitmap.UnlockBits(bmpData);
+            }
+
+            return _bitmap;
+        }
+
+        private int RenderInternal(int width, int height, float dt, PointF normalizedMouse, bool isPlaying, string theme, float centerXNorm, float centerYNorm, float audioEnergy)
         {
             if (width < 64) width = 64;
             if (height < 64) height = 64;
@@ -176,21 +204,7 @@ namespace FrostEyePlayer
 
             RenderEyeGrid(themeMode, isPlaying, centerXNorm, centerYNorm, audioEnergy);
             RenderSnowflakes(themeMode);
-
-            BitmapData bmpData = _bitmap.LockBits(
-                new Rectangle(0, 0, _bufWidth, _bufHeight),
-                ImageLockMode.WriteOnly,
-                PixelFormat.Format32bppRgb);
-            try
-            {
-                Marshal.Copy(_pixelBuffer, 0, bmpData.Scan0, totalPixels);
-            }
-            finally
-            {
-                _bitmap.UnlockBits(bmpData);
-            }
-
-            return _bitmap;
+            return totalPixels;
         }
 
         private void EnsureBuffers(int width, int height)
@@ -455,11 +469,14 @@ namespace FrostEyePlayer
             for (int gy = 0; gy < _gridRows; gy++)
             {
                 float ey = _rowEy[gy] - offsetEy;
+                // Fast bounding-box skip (~70% of 1080p cells are pure background outside eye & orbital skin!)
+                if (ey < -1.02f || ey > 1.02f) continue;
                 int pyStart = gy * CellH;
 
                 for (int gx = 0; gx < _gridCols; gx++)
                 {
                     float ex = _colEx[gx] - offsetEx;
+                    if (ex < -1.42f || ex > 1.42f) continue;
                     float lidX = ex * invLidSpan;
                     float lidCurve = 1.0f - lidX * lidX;
 

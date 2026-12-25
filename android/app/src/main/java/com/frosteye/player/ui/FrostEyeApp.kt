@@ -1124,30 +1124,38 @@ private fun CosmicCornerBackdrop(
                 center = Offset(mx, my)
             )
         }
-        val windGust = 0.75f + 0.35f * kotlin.math.sin(clock * 0.90f)
-        for (i in 0 until 48) {
+        // Monotonic smooth horizontal drift (NO clock * sin(clock) reversing!) + soft Gaussian bokeh snowflakes
+        val wrapW = w + 64.dp.toPx()
+        for (i in 0 until 38) {
             val seed = i * 1.6180339f
             val layer = i % 3
-            val fallSpeed = if (layer == 0) 0.048f else if (layer == 1) 0.098f else 0.158f
+            val fallSpeed = if (layer == 0) 0.036f else if (layer == 1) 0.068f else 0.112f
+            val baseWind = (if (layer == 0) 8f else if (layer == 1) 16f else 26f).dp.toPx()
             val xb = (seed * 347.3f) % 1f
             val yb = (seed * 619.7f) % 1f
             val yFrac = (yb + clock * fallSpeed) % 1f
-            val sway = kotlin.math.sin(clock * (0.9f + layer * 0.4f) + seed * 9f) * (if (layer == 2) 22f else 12f).dp.toPx()
-            val wind = (clock * (if (layer == 0) 12f else if (layer == 1) 28f else 44f) * windGust).dp.toPx()
-            val x = (((xb * (w + 60.dp.toPx()) + wind + sway) % (w + 60.dp.toPx())) + (w + 60.dp.toPx())) % (w + 60.dp.toPx()) - 30.dp.toPx()
+            // Analytic integral: d/dt(baseWind*t - amp*sin(0.28t)) = baseWind - 0.28*amp*cos(0.28t) > 0 always!
+            val drift = baseWind * clock - (baseWind * 0.7f) * kotlin.math.sin(clock * 0.28f)
+            val sway = kotlin.math.sin(clock * (0.45f + layer * 0.18f) + seed * 9f) * (if (layer == 2) 10f else 5f).dp.toPx()
+            val x = (((xb * wrapW + drift + sway) % wrapW) + wrapW) % wrapW - 32.dp.toPx()
             val y = yFrac * h
-            val edgeFade = kotlin.math.min(1f, kotlin.math.min(yFrac * 7f, (1f - yFrac) * 7f))
-            val a = (if (layer == 0) 0.26f else if (layer == 1) 0.54f else 0.46f) * edgeFade
-            if (a < 0.02f) continue
-            val r = (if (layer == 0) 0.85f else if (layer == 1) 1.45f else 2.25f).dp.toPx()
-            if (layer == 2) {
-                drawCircle(color = Color(0xFFE2EEFF).copy(alpha = a * 0.34f), radius = r * 2.1f, center = Offset(x, y))
-            }
-            drawCircle(color = Color(0xFFF0F6FF).copy(alpha = a), radius = r, center = Offset(x, y))
-            if (layer >= 1 && i % 2 == 0) {
-                val tail = (if (layer == 2) 9f else 5.5f).dp.toPx() * windGust
-                drawLine(Color(0xFFEBF4FF).copy(alpha = a * 0.32f), Offset(x, y), Offset(x - tail, y - tail * 0.55f), strokeWidth = 1.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            }
+            val edgeFade = kotlin.math.min(1f, kotlin.math.min(yFrac * 6f, (1f - yFrac) * 6f))
+            val peakAlpha = (if (layer == 0) 0.20f else if (layer == 1) 0.30f else 0.24f) * edgeFade
+            if (peakAlpha < 0.015f) continue
+            val bokehR = (if (layer == 0) 3.2f else if (layer == 1) 5.6f else 9.5f).dp.toPx()
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFF0F6FF).copy(alpha = peakAlpha),
+                        Color(0xFFDCEBFF).copy(alpha = peakAlpha * 0.36f),
+                        Color.Transparent
+                    ),
+                    center = Offset(x, y),
+                    radius = bokehR
+                ),
+                radius = bokehR,
+                center = Offset(x, y)
+            )
         }
 
         // 4. Two rare, subtle horizon glints
