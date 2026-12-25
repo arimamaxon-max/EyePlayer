@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -510,5 +511,55 @@ fun AsciiEyeCanvas(
             dstSize = IntSize(dstW, dstH),
             filterQuality = FilterQuality.Medium
         )
+
+        // Subtle organic solar cornea reflection gliding with eye gaze & fading cleanly during blinks
+        if (lidOpen > 0.25f) {
+            val openVis = ((lidOpen - 0.25f) / 0.75f).coerceIn(0f, 1f)
+            val eyeScale = min(dstW, dstH) * 0.42f
+            val glintCol = when (theme) {
+                "crimson" -> Color(0xFFFFD7CE)
+                "frost" -> Color(0xFFE0F4FF)
+                else -> Color(0xFFFFF0DA)
+            }
+            val gxOff = sin(yaw) * eyeScale * 0.36f
+            val gyOff = sin(pitch) * eyeScale * 0.28f
+            val gx = cx + eyeScale * 0.26f + gxOff + sin(timeSec * 0.7f) * 2.dp.toPx()
+            val gy = cy - eyeScale * 0.26f + gyOff + cos(timeSec * 0.55f) * 1.5.dp.toPx()
+            val glintR = eyeScale * (0.28f + beatEnergy * 0.06f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        glintCol.copy(alpha = (0.18f + beatEnergy * 0.07f) * openVis),
+                        Color.Transparent
+                    ),
+                    center = Offset(gx, gy),
+                    radius = glintR
+                ),
+                radius = glintR,
+                center = Offset(gx, gy)
+            )
+            // Soft curved wet-cornea crescent highlight hugging upper-right curve
+            val arcR = eyeScale * 0.46f
+            drawArc(
+                color = Color.White.copy(alpha = (0.28f + beatEnergy * 0.08f) * openVis),
+                startAngle = -66f + sin(timeSec * 0.45f) * 4f,
+                sweepAngle = 34f,
+                useCenter = false,
+                topLeft = Offset(cx + gxOff * 0.65f - arcR, cy + gyOff * 0.65f - arcR),
+                size = androidx.compose.ui.geometry.Size(arcR * 2f, arcR * 2f),
+                style = Stroke(width = 1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            )
+            // Faint warm lower-left opposing fill reflection
+            val rimR = eyeScale * 0.50f
+            drawArc(
+                color = glintCol.copy(alpha = 0.13f * openVis),
+                startAngle = 118f,
+                sweepAngle = 30f,
+                useCenter = false,
+                topLeft = Offset(cx + gxOff * 0.65f - rimR, cy + gyOff * 0.65f - rimR),
+                size = androidx.compose.ui.geometry.Size(rimR * 2f, rimR * 2f),
+                style = Stroke(width = 1.1.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            )
+        }
     }
 }

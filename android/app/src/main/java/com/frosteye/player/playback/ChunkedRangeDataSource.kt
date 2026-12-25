@@ -27,6 +27,7 @@ class ChunkedRangeDataSource(
     private var baseSpec: DataSpec? = null
     private var chunkedMode = false
     private var currentPosition = 0L
+    private var requestedEndPosition = C.LENGTH_UNSET.toLong()
     private var knownTotalLength = C.LENGTH_UNSET.toLong()
     private var remainingInChunk = 0L
     private var chunkBytesRead = 0L
@@ -43,7 +44,9 @@ class ChunkedRangeDataSource(
             !uriStr.contains(".m3u8", ignoreCase = true) &&
             !uriStr.contains("/manifest/", ignoreCase = true)
 
-        if (!isYtPlayback || dataSpec.length != C.LENGTH_UNSET.toLong()) {
+        // YouTube returns 403 for >~1MB Range requests or open-ended requests on IOS/ANDROID_VR:
+        // always slice into 512 KB chunks even if ExoPlayer requests a larger finite range!
+        if (!isYtPlayback || (dataSpec.length != C.LENGTH_UNSET.toLong() && dataSpec.length <= chunkSize)) {
             chunkedMode = false
             baseSpec = dataSpec
             return upstream.open(dataSpec)
@@ -53,17 +56,35 @@ class ChunkedRangeDataSource(
         baseSpec = dataSpec
         currentPosition = dataSpec.position
         knownTotalLength = dataSpec.uri.getQueryParameter("clen")?.toLongOrNull() ?: C.LENGTH_UNSET.toLong()
+        requestedEndPosition = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
+            dataSpec.position + dataSpec.length
+        } else {
+            C.LENGTH_UNSET.toLong()
+        }
         remainingInChunk = 0L
         chunkBytesRead = 0L
         chunkOpen = false
         eof = false
 
         openNextChunk()
-        return if (knownTotalLength > 0L) {
-            (knownTotalLength - dataSpec.position).coerceAtLeast(0L)
+        val effectiveEnd = when {
+            requestedEndPosition > 0L && knownTotalLength > 0L -> minOf(requestedEndPosition, knownTotalLength)
+            requestedEndPosition > 0L -> requestedEndPosition
+            knownTotalLength > 0L -> knownTotalLength
+            else -> C.LENGTH_UNSET.toLong()
+        }
+        return if (effectiveEnd > 0L) {
+            (effectiveEnd - dataSpec.position).coerceAtLeast(0L)
         } else {
             C.LENGTH_UNSET.toLong()
         }
+    }
+
+    private fun currentEndLimit(): Long = when {
+        requestedEndPosition > 0L && knownTotalLength > 0L -> minOf(requestedEndPosition, knownTotalLength)
+        requestedEndPosition > 0L -> requestedEndPosition
+        knownTotalLength > 0L -> knownTotalLength
+        else -> C.LENGTH_UNSET.toLong()
     }
 
     private fun openNextChunk() {
@@ -72,12 +93,13 @@ class ChunkedRangeDataSource(
             eof = true
             return
         }
-        if (knownTotalLength > 0L && currentPosition >= knownTotalLength) {
+        val endLimit = currentEndLimit()
+        if (endLimit > 0L && currentPosition >= endLimit) {
             eof = true
             return
         }
-        val reqLen = if (knownTotalLength > 0L) {
-            minOf(chunkSize, knownTotalLength - currentPosition)
+        val reqLen = if (endLimit > 0L) {
+            minOf(chunkSize, endLimit - currentPosition)
         } else {
             chunkSize
         }
@@ -91,7 +113,23 @@ class ChunkedRangeDataSource(
             .setLength(reqLen)
             .build()
 
-        val openedLen = upstream.open(chunkSpec)
+        var openedLen = C.LENGTH_UNSET.toLong()
+        var lastErr: Exception? = null
+        for (attempt in 0..1) {
+            try {
+                openedLen = upstream.open(chunkSpec)
+                lastErr = null
+                break
+            } catch (e: Exception) {
+                lastErr = e
+                closeChunkQuietly()
+                if (attempt == 0) {
+                    try { Thread.sleep(220L) } catch (_: InterruptedException) { throw e }
+                }
+            }
+        }
+        if (lastErr != null) throw lastErr
+
         chunkOpen = true
         chunkBytesRead = 0L
 
@@ -109,7 +147,7 @@ class ChunkedRangeDataSource(
 
         remainingInChunk = when {
             openedLen != C.LENGTH_UNSET.toLong() && openedLen > 0L -> openedLen
-            knownTotalLength > 0L -> minOf(reqLen, knownTotalLength - currentPosition)
+            endLimit > 0L -> minOf(reqLen, endLimit - currentPosition)
             else -> reqLen
         }
         if (remainingInChunk <= 0L) {
@@ -123,10 +161,12 @@ class ChunkedRangeDataSource(
         }
         if (length == 0) return 0
 
+        var retriedRead = false
         while (true) {
             if (eof) return C.RESULT_END_OF_INPUT
+            val endLimit = currentEndLimit()
             if (!chunkOpen || remainingInChunk <= 0L) {
-                if (knownTotalLength > 0L && currentPosition >= knownTotalLength) {
+                if (endLimit > 0L && currentPosition >= endLimit) {
                     eof = true
                     return C.RESULT_END_OF_INPUT
                 }
@@ -135,10 +175,21 @@ class ChunkedRangeDataSource(
             }
 
             val toRead = minOf(length.toLong(), remainingInChunk).toInt()
-            val read = upstream.read(buffer, offset, toRead)
+            val read = try {
+                upstream.read(buffer, offset, toRead)
+            } catch (e: Exception) {
+                if (!retriedRead) {
+                    retriedRead = true
+                    closeChunkQuietly()
+                    try { Thread.sleep(200L) } catch (_: InterruptedException) { throw e }
+                    continue
+                }
+                throw e
+            }
             if (read == C.RESULT_END_OF_INPUT) {
                 closeChunkQuietly()
-                if (knownTotalLength > 0L && currentPosition >= knownTotalLength) {
+                val curEnd = currentEndLimit()
+                if (curEnd > 0L && currentPosition >= curEnd) {
                     eof = true
                     return C.RESULT_END_OF_INPUT
                 }

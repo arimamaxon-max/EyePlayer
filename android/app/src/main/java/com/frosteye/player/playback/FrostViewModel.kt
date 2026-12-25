@@ -197,6 +197,11 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (ctrl.currentMediaItem?.mediaId != _uiState.value.currentTrack?.uniqueKey()) return
                         val buffering = playbackState == Player.STATE_BUFFERING
+                        if (buffering && !playingFromDiskCache) {
+                            // Never let background prefetch compete for bandwidth while the active track is rebuffering
+                            prefetchJob?.cancel()
+                            diskCache.cancelActivePrefetch()
+                        }
                         _uiState.update { it.copy(isBuffering = buffering) }
                         if (playbackState == Player.STATE_READY && pendingResumeSeekSec > 1.0) {
                             val resumeMs = (pendingResumeSeekSec * 1000.0).toLong()
@@ -883,9 +888,9 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
                     cachedDiskFile != null -> Uri.fromFile(cachedDiskFile)
                     else -> {
                         if (track.source == "local") throw IllegalStateException("Файл остался на ПК")
-                        // For long tracks (>10 min), prefer direct chunked Range streaming so playback starts in ~1s
-                        // without downloading/parsing a huge multi-hundred-segment HLS manifest.
-                        val useHls = if (isLongTrack) preferHls else !preferHls
+                        // Always prefer direct progressive 512KB-chunked audio (ANDROID_VR / IOS) for ALL tracks
+                        // (2-3 min and 30 min alike) to avoid HLS 2-5s segment stall loops; fall back to HLS only on retry.
+                        val useHls = preferHls
                         val resolved = yt.resolveAudioUrl(track.videoId, allowHls = useHls, preferHls = useHls)
                         ensureActive()
                         isHlsStream = resolved.isHls
@@ -977,13 +982,14 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
                 applyFxToService()
 
                 prefetchJob = viewModelScope.launch(Dispatchers.IO) {
-                    // Wait until the active track is actually playing and has a healthy buffer so prefetch NEVER starves it
+                    // Wait until the active track is playing smoothly with a large buffer (>= 25s ahead)
+                    // so background prefetch NEVER steals bandwidth and causes rebuffer loops.
                     var waited = 0
-                    while (waited < 30) {
+                    while (waited < 40) {
                         ensureActive()
                         val sNow = _uiState.value
-                        val ready = sNow.currentTrack == track && sNow.isPlaying &&
-                            (playingFromDiskCache || sNow.bufferedSec - sNow.positionSec >= 8.0)
+                        val ready = sNow.currentTrack == track && sNow.isPlaying && !sNow.isBuffering &&
+                            (playingFromDiskCache || sNow.bufferedSec - sNow.positionSec >= 25.0)
                         if (ready) break
                         delay(1_000L)
                         waited++
@@ -1802,6 +1808,6 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        const val APP_VERSION = "1.5.1"
+        const val APP_VERSION = "1.5.2"
     }
 }
