@@ -219,8 +219,26 @@ fun FrostEyeApp(vm: FrostViewModel) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
+            .background(Color(0xFF04060A))
     ) {
+        // FULLSCREEN edge-to-edge looping HD winter storm video + ambient glow behind status bar, top bar, ALL tabs & nav bar!
+        if (!showSplash && !eyeOnlyMode) {
+            ArmaForestVideoBackdrop(alpha = 0.90f, modifier = Modifier.fillMaxSize())
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0x5205080F),
+                                palette.accent.copy(alpha = if (palette.name == "frost") 0.04f else 0.08f),
+                                Color(0x7805080F)
+                            )
+                        )
+                    )
+            )
+            CosmicCornerBackdrop(palette = palette, isPlaying = state.isPlaying, modifier = Modifier.fillMaxSize())
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1168,7 +1186,7 @@ private fun CosmicCornerBackdrop(
 
 @Composable
 private fun ArmaForestVideoBackdrop(
-    alpha: Float = 0.85f,
+    alpha: Float = 0.90f,
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1178,6 +1196,27 @@ private fun ArmaForestVideoBackdrop(
                 isOpaque = false
                 this.alpha = alpha
                 var mp: android.media.MediaPlayer? = null
+                var videoW = 0
+                var videoH = 0
+
+                fun applyCenterCrop(viewW: Int, viewH: Int) {
+                    if (viewW <= 0 || viewH <= 0 || videoW <= 0 || videoH <= 0) return
+                    val vAspect = videoW.toFloat() / videoH.toFloat()
+                    val tAspect = viewW.toFloat() / viewH.toFloat()
+                    val sx: Float
+                    val sy: Float
+                    if (vAspect > tAspect) {
+                        sx = vAspect / tAspect
+                        sy = 1f
+                    } else {
+                        sx = 1f
+                        sy = tAspect / vAspect
+                    }
+                    val matrix = android.graphics.Matrix()
+                    matrix.setScale(sx, sy, viewW * 0.5f, viewH * 0.5f)
+                    setTransform(matrix)
+                }
+
                 surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
                         try {
@@ -1189,14 +1228,25 @@ private fun ArmaForestVideoBackdrop(
                             afd.close()
                             player.setVolume(0f, 0f)
                             player.isLooping = true
-                            player.setVideoScalingMode(android.media.MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
+                            player.setOnVideoSizeChangedListener { _, vw, vh ->
+                                videoW = vw
+                                videoH = vh
+                                post { applyCenterCrop(this@apply.width, this@apply.height) }
+                            }
                             player.setOnPreparedListener { p ->
-                                try { p.start() } catch (_: Exception) {}
+                                try {
+                                    videoW = p.videoWidth
+                                    videoH = p.videoHeight
+                                    post { applyCenterCrop(this@apply.width, this@apply.height) }
+                                    p.start()
+                                } catch (_: Exception) {}
                             }
                             player.prepareAsync()
                         } catch (_: Exception) {}
                     }
-                    override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {}
+                    override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                        applyCenterCrop(width, height)
+                    }
                     override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean {
                         try { mp?.stop(); mp?.release() } catch (_: Exception) {}
                         mp = null
@@ -1362,24 +1412,10 @@ private fun PlayerEyeStage(
             animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "auraAlpha"
         )
-        Box(Modifier.weight(1f).fillMaxWidth().background(Brush.radialGradient(
-            listOf(palette.accent.copy(alpha = if (state.isPlaying) auraAlpha else 0.14f), Color.Transparent)))) {
-            // Real HUD-free looping Arma Reforger winter forest video!
-            ArmaForestVideoBackdrop(alpha = 0.88f, modifier = Modifier.fillMaxSize())
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(0x5504060A),
-                                palette.accent.copy(alpha = if (palette.name == "frost") 0.05f else 0.12f),
-                                Color(0xAA04060A)
-                            )
-                        )
-                    )
-            )
-            CosmicCornerBackdrop(palette = palette, isPlaying = state.isPlaying, modifier = Modifier.fillMaxSize())
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            // Soft centered ambient eye aura only (fullscreen video + sky glow live cleanly in ROOT Box with zero rectangular clipping!)
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(
+                listOf(palette.accent.copy(alpha = if (state.isPlaying) auraAlpha * 0.65f else 0.08f), Color.Transparent))))
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (page == 0) {

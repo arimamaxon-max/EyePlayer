@@ -17,43 +17,43 @@ data class FrostPalette(
 )
 
 object FrostThemes {
-    // True monochrome platinum-obsidian OLED matching FrostEye PC
+    // Translucent frosted Liquid Glass matching EyePlayer PC
     val Obsidian = FrostPalette(
         name = "obsidian",
-        bgTop = Color(0xFF09090B),
-        bgBottom = Color(0xFF09090B),
-        cardBg = Color(0xFF131316),
-        cardBorder = Color(0x10FFFFFF),
-        searchBg = Color(0xFF131316),
-        pillBg = Color(0xFF1E1E24),
+        bgTop = Color(0xFF06080D),
+        bgBottom = Color(0xFF06080D),
+        cardBg = Color(0x5A111319),
+        cardBorder = Color(0x28FFFFFF),
+        searchBg = Color(0x7016181F),
+        pillBg = Color(0x4620232C),
         accent = Color(0xFFE5E9F2),
         gold = Color(0xFFFBBF24),
         textPrimary = Color(0xFFF8FAFC),
-        textSecondary = Color(0xFF94A3B8)
+        textSecondary = Color(0xFFAEBACB)
     )
 
     val Frost = FrostPalette(
         name = "frost",
-        bgTop = Color(0xFF09090B),
-        bgBottom = Color(0xFF09090B),
-        cardBg = Color(0xFF131316),
-        cardBorder = Color(0x10FFFFFF),
-        searchBg = Color(0xFF131316),
-        pillBg = Color(0xFF1E1E24),
-        accent = Color(0xFF38BDF8),
+        bgTop = Color(0xFF060910),
+        bgBottom = Color(0xFF060910),
+        cardBg = Color(0x560E1420),
+        cardBorder = Color(0x28FFFFFF),
+        searchBg = Color(0x70141C2B),
+        pillBg = Color(0x461E283A),
+        accent = Color(0xFF64C6FF),
         gold = Color(0xFFFCD34D),
-        textPrimary = Color(0xFFF0F9FF),
-        textSecondary = Color(0xFF93C5FD)
+        textPrimary = Color(0xFFF2F8FF),
+        textSecondary = Color(0xFFA6BCD8)
     )
 
     val Crimson = FrostPalette(
         name = "crimson",
-        bgTop = Color(0xFF09090B),
-        bgBottom = Color(0xFF09090B),
-        cardBg = Color(0xFF131316),
-        cardBorder = Color(0x10FFFFFF),
-        searchBg = Color(0xFF131316),
-        pillBg = Color(0xFF1E1E24),
+        bgTop = Color(0xFF0A0609),
+        bgBottom = Color(0xFF0A0609),
+        cardBg = Color(0x5A180F15),
+        cardBorder = Color(0x28FFFFFF),
+        searchBg = Color(0x7022161E),
+        pillBg = Color(0x462E1D27),
         accent = Color(0xFFF43F5E),
         gold = Color(0xFFFBBF24),
         textPrimary = Color(0xFFFFF1F2),

@@ -3145,10 +3145,10 @@ namespace FrostEyePlayer
                 // Subtle diagonal Apple Liquid Glass mood wash tinted by active theme / Chameleon album!
                 GraphicsState washClip = g.Save();
                 g.SetClip(p, CombineMode.Intersect);
-                Rectangle washRect = new Rectangle(_panelRect.X, _panelRect.Y, _panelRect.Width, 240);
+                Rectangle washRect = new Rectangle(_panelRect.X, _panelRect.Y, _panelRect.Width, _panelRect.Height);
                 using (LinearGradientBrush wash = new LinearGradientBrush(
                     washRect,
-                    Color.FromArgb((int)(26 * alphaMul), accent),
+                    Color.FromArgb((int)(24 * alphaMul), accent),
                     Color.FromArgb(0, accent),
                     LinearGradientMode.ForwardDiagonal))
                 {

@@ -415,20 +415,20 @@ class YouTubeService(private val auth: YouTubeAuth) {
             )
         }
 
-        // Prefer direct progressive audio (ANDROID_VR / IOS with 512KB chunked Range) over VISIONOS HLS
-        // because HLS 2-5s segments bypass chunking and cause play-3s/buffer-3s stalls on mobile networks.
+        // Verified live 2026-12-25: ANDROID_VR 1.65.10 returned HTTP 403 on 512KB Range!
+        // ANDROID_VR 1.56.21 (157ms, 17.5 MB/s) & VISIONOS 0.1 direct (95ms, 15.9 MB/s) & IOS 20.11.6 (214ms) return HTTP 206 immediately.
         var resolved =
-            attempt("www:VR", WWW_PLAYER_URL, "ANDROID_VR", "1.65.10", "Oculus", "Quest 3", "Android", "12L", 32, "28", DEFAULT_STREAM_UA, true, "en", "US", false)
-                ?: attempt("www:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "en", "US", false)
+            attempt("www:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "en", "US", false)
                 ?: attempt("www:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "en", "US", false)
+                ?: attempt("www:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "en", "US", false)
                 ?: attempt("www:VIS_RU", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", false)
                 ?: attempt("www:TV", WWW_PLAYER_URL, "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", "", "", "", "", 0, "85", TV_EMBEDDED_UA, false, "en", "US", false, thirdPartyEmbed = true)
                 ?: attempt("www:AND", WWW_PLAYER_URL, "ANDROID", "20.10.38", "", "", "Android", "11", 30, "3", ANDROID_UA, true, "en", "US", false)
 
         if (resolved == null && auth.isAuthenticated) {
-            resolved = attempt("auth:VR", WWW_PLAYER_URL, "ANDROID_VR", "1.65.10", "Oculus", "Quest 3", "Android", "12L", 32, "28", DEFAULT_STREAM_UA, true, "ru", "RU", true)
-                ?: attempt("auth:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "ru", "RU", true)
+            resolved = attempt("auth:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "ru", "RU", true)
                 ?: attempt("auth:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", true)
+                ?: attempt("auth:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "ru", "RU", true)
         }
 
         if (resolved == null || resolved.url.isEmpty()) {
@@ -922,6 +922,7 @@ class YouTubeService(private val auth: YouTubeAuth) {
         private const val ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
         private const val ANDROID_MUSIC_UA = "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 11) gzip"
         private const val TV_EMBEDDED_UA = "Mozilla/5.0 (PlayStation; PlayStation 4/12.00) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15"
+        private const val VR_156_UA = "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; eureka-user Build/SQ3A.220605.009.A1) gzip"
         private const val VISIONOS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
         private const val IOS_UA = "com.google.ios.youtube/20.11.6 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
         private const val WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
