@@ -1980,8 +1980,8 @@ namespace FrostEyePlayer
                         float panelVis = _panelIntro * _panelOpenAmt;
                         if (panelVis > 0.02f && _panelRect.Width > 40 && _panelRect.Height > 40)
                         {
-                            // Live frosted acrylic glass blur of the moving storm right behind the left panel (ultra-fast cached blit!)
-                            DrawFrostedBackdrop(g, _panelRect, 20, theme, accent, panelVis, 92);
+                            // Extra-transparent Apple Liquid Glass frosted blur of the moving 1080p storm!
+                            DrawFrostedBackdrop(g, _panelRect, 20, theme, accent, panelVis, 46);
                         }
                         if (panelVis >= 0.995f && _panelRect.Width > 40 && _panelRect.Height > 40)
                         {
@@ -3136,30 +3136,42 @@ namespace FrostEyePlayer
             using (GraphicsPath p = FrostPaintHelper.CreateRoundedPath(_panelRect, 20))
             using (LinearGradientBrush glassSheen = new LinearGradientBrush(
                 _panelRect,
-                Color.FromArgb((int)(22 * alphaMul), 255, 255, 255),
+                Color.FromArgb((int)(34 * alphaMul), 255, 255, 255),
                 Color.FromArgb((int)(4 * alphaMul), 255, 255, 255),
                 LinearGradientMode.ForwardDiagonal))
-            using (Pen border = new Pen(FrostPalette.GlassCardBorder((int)(52 * alphaMul)), 1f))
+            using (Pen border = new Pen(FrostPalette.GlassCardBorder((int)(74 * alphaMul)), 1f))
             {
                 g.FillPath(glassSheen, p);
-                // Subtle diagonal Apple Liquid Glass mood wash tinted by active theme / Chameleon album!
+                // Seamless full-height Apple Liquid Glass mood wash tinted by active theme / Chameleon album!
                 GraphicsState washClip = g.Save();
                 g.SetClip(p, CombineMode.Intersect);
                 Rectangle washRect = new Rectangle(_panelRect.X, _panelRect.Y, _panelRect.Width, _panelRect.Height);
                 using (LinearGradientBrush wash = new LinearGradientBrush(
                     washRect,
-                    Color.FromArgb((int)(24 * alphaMul), accent),
+                    Color.FromArgb((int)(22 * alphaMul), accent),
                     Color.FromArgb(0, accent),
                     LinearGradientMode.ForwardDiagonal))
                 {
                     g.FillRectangle(wash, washRect);
                 }
+                // Faint bottom liquid specular bounce
+                Rectangle botGlow = new Rectangle(_panelRect.X, _panelRect.Bottom - 120, _panelRect.Width, 120);
+                using (LinearGradientBrush bbg = new LinearGradientBrush(
+                    botGlow,
+                    Color.FromArgb(0, 255, 255, 255),
+                    Color.FromArgb((int)(14 * alphaMul), 220, 236, 255),
+                    LinearGradientMode.Vertical))
+                {
+                    g.FillRectangle(bbg, botGlow);
+                }
                 g.Restore(washClip);
                 g.DrawPath(border, p);
-                // Soft specular top rim catchlight (visionOS frosted glass edge)
-                using (Pen topLine = new Pen(Color.FromArgb((int)(96 * alphaMul), 255, 255, 255), 1f))
+                // Crisp visionOS Liquid Glass top & left specular rim catchlights
+                using (Pen topLine = new Pen(Color.FromArgb((int)(128 * alphaMul), 255, 255, 255), 1f))
+                using (Pen sideLine = new Pen(Color.FromArgb((int)(54 * alphaMul), 255, 255, 255), 1f))
                 {
-                    g.DrawLine(topLine, _panelRect.X + 22, _panelRect.Y + 1, _panelRect.Right - 22, _panelRect.Y + 1);
+                    g.DrawLine(topLine, _panelRect.X + 20, _panelRect.Y + 1, _panelRect.Right - 20, _panelRect.Y + 1);
+                    g.DrawLine(sideLine, _panelRect.X + 1, _panelRect.Y + 22, _panelRect.X + 1, _panelRect.Bottom - 22);
                 }
             }
 
@@ -3238,10 +3250,10 @@ namespace FrostEyePlayer
             DrawTextFast(g, Sources[_searchMode], _fontBadge, _searchSourceRect,
                 Color.FromArgb(txtA, _searchMode == 2 ? Color.FromArgb(255, 168, 112) : FrostPalette.TextPrimary), _sfCenter);
 
-            // Segmented Pill Tab Bar
+            // Segmented Pill Tab Bar (airy Liquid Glass)
             using (GraphicsPath tbPath = FrostPaintHelper.CreateRoundedPath(_tabBarRect, 11))
-            using (SolidBrush tbBg = new SolidBrush(Color.FromArgb((int)(20 * alphaMul), 255, 255, 255)))
-            using (Pen tbBorder = new Pen(Color.FromArgb((int)(18 * alphaMul), 255, 255, 255), 1f))
+            using (SolidBrush tbBg = new SolidBrush(Color.FromArgb((int)(18 * alphaMul), 255, 255, 255)))
+            using (Pen tbBorder = new Pen(Color.FromArgb((int)(32 * alphaMul), 255, 255, 255), 1f))
             {
                 g.FillPath(tbBg, tbPath);
                 g.DrawPath(tbBorder, tbPath);
@@ -3254,10 +3266,10 @@ namespace FrostEyePlayer
                 using (GraphicsPath pp = FrostPaintHelper.CreateRoundedPath(pillRect, 8))
                 using (LinearGradientBrush pb = new LinearGradientBrush(
                     pillRect,
-                    Color.FromArgb((int)(56 * alphaMul), 255, 255, 255),
-                    Color.FromArgb((int)(34 * alphaMul), 255, 255, 255),
+                    Color.FromArgb((int)(68 * alphaMul), 255, 255, 255),
+                    Color.FromArgb((int)(24 * alphaMul), 255, 255, 255),
                     LinearGradientMode.Vertical))
-                using (Pen pBorder = new Pen(Color.FromArgb((int)(46 * alphaMul), 255, 255, 255), 1f))
+                using (Pen pBorder = new Pen(Color.FromArgb((int)(74 * alphaMul), 255, 255, 255), 1f))
                 {
                     g.FillPath(pb, pp);
                     g.DrawPath(pBorder, pp);
@@ -3558,8 +3570,8 @@ namespace FrostEyePlayer
                         : (hover ? accent : Color.FromArgb(255, 204, 212, 226));
 
                     using (GraphicsPath tp = FrostPaintHelper.CreateRoundedPath(tileR, 10))
-                    using (SolidBrush tbg = new SolidBrush(Color.FromArgb((int)((hover ? 26 : 15) * alphaMul * revAlpha), 255, 255, 255)))
-                    using (Pen tPen = new Pen(Color.FromArgb((int)((hover ? 38 : 18) * alphaMul * revAlpha), 255, 255, 255), 1f))
+                    using (SolidBrush tbg = new SolidBrush(Color.FromArgb((int)((hover ? 36 : 22) * alphaMul * revAlpha), 255, 255, 255)))
+                    using (Pen tPen = new Pen(Color.FromArgb((int)((hover ? 58 : 30) * alphaMul * revAlpha), 255, 255, 255), 1f))
                     {
                         g.FillPath(tbg, tp);
                         g.DrawPath(tPen, tp);
@@ -3865,16 +3877,16 @@ namespace FrostEyePlayer
                     DrawTextFast(g, heroSub, _fontSub, subRect, Color.FromArgb(dockTxtA, FrostPalette.TextSecondary), _sfCenter);
                 }
 
-                // Floating Player Capsule (live frosted blur matching left panel — super translucent & fast!)
-                DrawFrostedBackdrop(g, _dockRect, 22, theme, accent, dockA, 102);
+                // Floating Player Capsule (extra-transparent Liquid Glass matching left panel!)
+                DrawFrostedBackdrop(g, _dockRect, 22, theme, accent, dockA, 52);
                 using (GraphicsPath dockPath = FrostPaintHelper.CreateRoundedPath(_dockRect, 22))
                 using (LinearGradientBrush dockSheen = new LinearGradientBrush(
                     _dockRect,
-                    Color.FromArgb((int)(26 * dockA), 255, 255, 255),
-                    Color.FromArgb((int)(6 * dockA), 10, 14, 22),
+                    Color.FromArgb((int)(34 * dockA), 255, 255, 255),
+                    Color.FromArgb((int)(5 * dockA), 255, 255, 255),
                     LinearGradientMode.Vertical))
-                using (Pen dockBorder = new Pen(FrostPalette.GlassCardBorder((int)(48 * dockA)), 1f))
-                using (Pen dockTopSheen = new Pen(Color.FromArgb((int)(92 * dockA), 255, 255, 255), 1f))
+                using (Pen dockBorder = new Pen(FrostPalette.GlassCardBorder((int)(72 * dockA)), 1f))
+                using (Pen dockTopSheen = new Pen(Color.FromArgb((int)(126 * dockA), 255, 255, 255), 1f))
                 {
                     g.FillPath(dockSheen, dockPath);
                     g.DrawPath(dockBorder, dockPath);
