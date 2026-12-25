@@ -170,15 +170,11 @@ namespace FrostEyePlayer
         private int _panelCoverRev = 0;
         private Bitmap _solarCacheBmp;
         private long _solarCacheKey = -1;
-        private byte[][] _armaRawJpegs;
-        private int _armaRawW = 1040;
-        private int _armaRawH = 534;
-        private volatile int[][] _armaDecodedFrames;
-        private long _armaDecodeKey = -1;
-        private int _armaDecodeGen = 0;
-        private float _armaVideoTime = 0f;
+        private Bitmap _forestRawBmp;
         private int[] _forestBgPixels;
         private long _forestBgKey = -1;
+        private Bitmap[] _bokehSprites;
+        private Bitmap _mistSprite;
         private float _listRevealAmt = 1f;
         private float _subPillX = 0f;
         private float _subPillW = 64f;
@@ -551,17 +547,24 @@ namespace FrostEyePlayer
 
         private void InitFonts()
         {
-            // Modern 2026 crisp typography: Segoe UI Semibold paired with ClearTypeGridFit (zero blurry anti-alias, zero clunky 2007 bold!)
-            _fontBrand = MakeSafeFont("Segoe UI Semibold", 10.8f, FontStyle.Regular);
-            _fontHeroTitle = MakeSafeFont("Segoe UI Semibold", 11.4f, FontStyle.Regular);
-            _fontTab = new Font("Segoe UI", 8.6f, FontStyle.Regular);
-            _fontTabBold = MakeSafeFont("Segoe UI Semibold", 8.6f, FontStyle.Regular);
-            _fontTitle = MakeSafeFont("Segoe UI Semibold", 9.15f, FontStyle.Regular);
-            _fontSub = new Font("Segoe UI", 7.95f, FontStyle.Regular);
-            _fontBadge = MakeSafeFont("Segoe UI Semibold", 7.0f, FontStyle.Regular);
-            _fontMono = new Font("Consolas", 7.8f, FontStyle.Regular);
-            _fontMiniBtn = MakeSafeFont("Segoe UI Semibold", 8.0f, FontStyle.Regular);
-            _fontSheetBtn = MakeSafeFont("Segoe UI Semibold", 8.2f, FontStyle.Regular);
+            // Modern Windows 11 Variable typography paired with AntiAlias on ARGB layers (zero ClearType color fringes, silky Apple-like crispness!)
+            _fontBrand = MakeSafeFont("Segoe UI Variable Display Semib", 11.2f, FontStyle.Regular);
+            if (_fontBrand.Name == "Segoe UI") _fontBrand = MakeSafeFont("Segoe UI Semibold", 10.8f, FontStyle.Regular);
+            _fontHeroTitle = MakeSafeFont("Segoe UI Variable Display Semib", 11.8f, FontStyle.Regular);
+            if (_fontHeroTitle.Name == "Segoe UI") _fontHeroTitle = MakeSafeFont("Segoe UI Semibold", 11.4f, FontStyle.Regular);
+            _fontTab = MakeSafeFont("Segoe UI Variable Text", 8.6f, FontStyle.Regular);
+            _fontTabBold = MakeSafeFont("Segoe UI Variable Text Semibold", 8.6f, FontStyle.Regular);
+            if (_fontTabBold.Name == "Segoe UI") _fontTabBold = MakeSafeFont("Segoe UI Semibold", 8.6f, FontStyle.Regular);
+            _fontTitle = MakeSafeFont("Segoe UI Variable Text Semibold", 9.1f, FontStyle.Regular);
+            if (_fontTitle.Name == "Segoe UI") _fontTitle = MakeSafeFont("Segoe UI Semibold", 9.1f, FontStyle.Regular);
+            _fontSub = MakeSafeFont("Segoe UI Variable Text", 8.05f, FontStyle.Regular);
+            _fontBadge = MakeSafeFont("Segoe UI Variable Text Semibold", 7.3f, FontStyle.Regular);
+            if (_fontBadge.Name == "Segoe UI") _fontBadge = MakeSafeFont("Segoe UI Semibold", 7.3f, FontStyle.Regular);
+            _fontMono = new Font("Consolas", 7.9f, FontStyle.Regular);
+            _fontMiniBtn = MakeSafeFont("Segoe UI Variable Text Semibold", 8.05f, FontStyle.Regular);
+            if (_fontMiniBtn.Name == "Segoe UI") _fontMiniBtn = MakeSafeFont("Segoe UI Semibold", 8.0f, FontStyle.Regular);
+            _fontSheetBtn = MakeSafeFont("Segoe UI Variable Text Semibold", 8.2f, FontStyle.Regular);
+            if (_fontSheetBtn.Name == "Segoe UI") _fontSheetBtn = MakeSafeFont("Segoe UI Semibold", 8.2f, FontStyle.Regular);
 
             _textBrush = new SolidBrush(FrostPalette.TextPrimary);
 
@@ -647,27 +650,9 @@ namespace FrostEyePlayer
                 {
                     if (hr != null) { using (Image raw = Image.FromStream(hr)) { _handRightBmp = new Bitmap(raw); } }
                 }
-                using (System.IO.Stream ab = asm.GetManifestResourceStream("FrostEyePlayer.arma_loop.bin"))
+                using (System.IO.Stream nf = asm.GetManifestResourceStream("FrostEyePlayer.night_forest.jpg"))
                 {
-                    if (ab != null)
-                    {
-                        using (System.IO.BinaryReader br = new System.IO.BinaryReader(ab))
-                        {
-                            int cnt = br.ReadInt32();
-                            _armaRawW = br.ReadInt32();
-                            _armaRawH = br.ReadInt32();
-                            if (cnt > 0 && cnt < 200)
-                            {
-                                byte[][] arr = new byte[cnt][];
-                                for (int i = 0; i < cnt; i++)
-                                {
-                                    int len = br.ReadInt32();
-                                    arr[i] = br.ReadBytes(len);
-                                }
-                                _armaRawJpegs = arr;
-                            }
-                        }
-                    }
+                    if (nf != null) { using (Image raw = Image.FromStream(nf)) { _forestRawBmp = new Bitmap(raw); } }
                 }
             }
             catch { }
@@ -1611,121 +1596,90 @@ namespace FrostEyePlayer
 
         private void EnsureForestBackdrop(int w, int h, string theme, Color accent)
         {
-            byte[][] rawFrames = _armaRawJpegs;
-            if (rawFrames == null || rawFrames.Length == 0 || w <= 0 || h <= 0) return;
+            Bitmap raw = _forestRawBmp;
+            if (raw == null || w <= 0 || h <= 0) return;
 
             long key = unchecked(((long)w * 73856093L) ^ ((long)h * 19349663L) ^ ((theme ?? "").GetHashCode()) ^ (theme == "chameleon" ? accent.ToArgb() : 0));
-            if (_armaDecodeKey != key)
+            if (_forestBgPixels != null && _forestBgPixels.Length == w * h && _forestBgKey == key) return;
+            _forestBgKey = key;
+
+            bool isObs = string.Equals(theme, "obsidian", StringComparison.OrdinalIgnoreCase);
+            bool isCrim = string.Equals(theme, "crimson", StringComparison.OrdinalIgnoreCase);
+            bool isCham = string.Equals(theme, "chameleon", StringComparison.OrdinalIgnoreCase);
+            float aR = accent.R / 255f, aG = accent.G / 255f, aB = accent.B / 255f;
+
+            using (Bitmap scaled = new Bitmap(w, h, PixelFormat.Format32bppRgb))
+            using (Graphics sg = Graphics.FromImage(scaled))
             {
-                _armaDecodeKey = key;
-                int myGen = System.Threading.Interlocked.Increment(ref _armaDecodeGen);
-                string themeCopy = theme ?? "frost";
-                Color accCopy = accent;
-                int rawLen = rawFrames.Length;
-
-                System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                sg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                sg.SmoothingMode = SmoothingMode.HighQuality;
+                float srcAspect = (float)raw.Width / Math.Max(1, raw.Height);
+                float dstAspect = (float)w / Math.Max(1, h);
+                RectangleF srcRect;
+                if (dstAspect > srcAspect)
                 {
-                    int[][] outFrames = new int[rawLen][];
-                    bool isObs = string.Equals(themeCopy, "obsidian", StringComparison.OrdinalIgnoreCase);
-                    bool isCrim = string.Equals(themeCopy, "crimson", StringComparison.OrdinalIgnoreCase);
-                    bool isCham = string.Equals(themeCopy, "chameleon", StringComparison.OrdinalIgnoreCase);
-                    float aR = accCopy.R / 255f, aG = accCopy.G / 255f, aB = accCopy.B / 255f;
+                    float sh = raw.Width / dstAspect;
+                    float sy = (raw.Height - sh) * 0.55f;
+                    srcRect = new RectangleF(0f, Math.Max(0f, sy), raw.Width, sh);
+                }
+                else
+                {
+                    float sw = raw.Height * dstAspect;
+                    float sx = (raw.Width - sw) * 0.50f;
+                    srcRect = new RectangleF(Math.Max(0f, sx), 0f, sw, raw.Height);
+                }
+                sg.DrawImage(raw, new RectangleF(0f, 0f, w, h), srcRect, GraphicsUnit.Pixel);
 
-                    for (int idx = 0; idx < rawLen; idx++)
+                int count = w * h;
+                int[] pxBuf = new int[count];
+                BitmapData bd = scaled.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+                try { Marshal.Copy(bd.Scan0, pxBuf, 0, count); }
+                finally { scaled.UnlockBits(bd); }
+
+                for (int y = 0; y < h; y++)
+                {
+                    float ny = y / (float)Math.Max(1, h - 1);
+                    float vShade = 1.06f - 0.14f * (ny > 0.72f ? (ny - 0.72f) / 0.28f : 0f);
+                    int rowOff = y * w;
+                    for (int x = 0; x < w; x++)
                     {
-                        if (myGen != _armaDecodeGen || IsDisposed) return;
-                        try
+                        int px = pxBuf[rowOff + x];
+                        int r = (px >> 16) & 0xFF;
+                        int g = (px >> 8) & 0xFF;
+                        int b = px & 0xFF;
+                        float fr, fg, fb;
+                        if (isObs)
                         {
-                            using (System.IO.MemoryStream ms = new System.IO.MemoryStream(rawFrames[idx]))
-                            using (Image img = Image.FromStream(ms))
-                            using (Bitmap scaled = new Bitmap(w, h, PixelFormat.Format32bppRgb))
-                            using (Graphics sg = Graphics.FromImage(scaled))
-                            {
-                                sg.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                                sg.SmoothingMode = SmoothingMode.HighSpeed;
-                                float srcAspect = (float)img.Width / Math.Max(1, img.Height);
-                                float dstAspect = (float)w / Math.Max(1, h);
-                                RectangleF srcRect;
-                                if (dstAspect > srcAspect)
-                                {
-                                    float sh = img.Width / dstAspect;
-                                    float sy = (img.Height - sh) * 0.45f;
-                                    srcRect = new RectangleF(0f, Math.Max(0f, sy), img.Width, sh);
-                                }
-                                else
-                                {
-                                    float sw = img.Height * dstAspect;
-                                    float sx = (img.Width - sw) * 0.50f;
-                                    srcRect = new RectangleF(Math.Max(0f, sx), 0f, sw, img.Height);
-                                }
-                                sg.DrawImage(img, new RectangleF(0f, 0f, w, h), srcRect, GraphicsUnit.Pixel);
-
-                                int count = w * h;
-                                int[] pxBuf = new int[count];
-                                BitmapData bd = scaled.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-                                try { Marshal.Copy(bd.Scan0, pxBuf, 0, count); }
-                                finally { scaled.UnlockBits(bd); }
-
-                                for (int y = 0; y < h; y++)
-                                {
-                                    float ny = y / (float)Math.Max(1, h - 1);
-                                    float vShade = 1.05f - 0.14f * (ny > 0.72f ? (ny - 0.72f) / 0.28f : 0f);
-                                    int rowOff = y * w;
-                                    for (int x = 0; x < w; x++)
-                                    {
-                                        int px = pxBuf[rowOff + x];
-                                        int r = (px >> 16) & 0xFF;
-                                        int g = (px >> 8) & 0xFF;
-                                        int b = px & 0xFF;
-                                        float fr, fg, fb;
-                                        if (isObs)
-                                        {
-                                            float lum = (r * 0.28f + g * 0.56f + b * 0.16f) * vShade * 0.94f;
-                                            fr = lum * 0.96f; fg = lum * 0.97f; fb = lum * 1.01f;
-                                        }
-                                        else if (isCrim)
-                                        {
-                                            float lum = (r * 0.30f + g * 0.50f + b * 0.20f) * vShade;
-                                            fr = lum * 1.24f + 8f * (1f - ny * 0.5f);
-                                            fg = lum * 0.60f;
-                                            fb = lum * 0.72f + 4f;
-                                        }
-                                        else if (isCham)
-                                        {
-                                            float lum = (r * 0.30f + g * 0.50f + b * 0.20f) * vShade;
-                                            fr = r * 0.52f * vShade + lum * aR * 0.68f;
-                                            fg = g * 0.52f * vShade + lum * aG * 0.68f;
-                                            fb = b * 0.52f * vShade + lum * aB * 0.68f;
-                                        }
-                                        else
-                                        {
-                                            // Pure authentic Arma Reforger arctic midnight navy!
-                                            fr = r * 0.96f * vShade;
-                                            fg = g * 1.00f * vShade;
-                                            fb = b * 1.08f * vShade;
-                                        }
-                                        int ir = fr < 0f ? 0 : (fr > 255f ? 255 : (int)fr);
-                                        int ig = fg < 0f ? 0 : (fg > 255f ? 255 : (int)fg);
-                                        int ib = fb < 0f ? 0 : (fb > 255f ? 255 : (int)fb);
-                                        pxBuf[rowOff + x] = unchecked((int)0xFF000000) | (ir << 16) | (ig << 8) | ib;
-                                    }
-                                }
-                                outFrames[idx] = pxBuf;
-                                // Publish frame 0 immediately so the real forest appears on the very first frame!
-                                if (idx == 0 && myGen == _armaDecodeGen)
-                                {
-                                    _forestBgPixels = pxBuf;
-                                    _forestBgKey = key;
-                                }
-                            }
+                            float lum = (r * 0.28f + g * 0.56f + b * 0.16f) * vShade * 0.94f;
+                            fr = lum * 0.96f; fg = lum * 0.97f; fb = lum * 1.01f;
                         }
-                        catch { }
+                        else if (isCrim)
+                        {
+                            float lum = (r * 0.30f + g * 0.50f + b * 0.20f) * vShade;
+                            fr = lum * 1.24f + 8f * (1f - ny * 0.5f);
+                            fg = lum * 0.60f;
+                            fb = lum * 0.72f + 4f;
+                        }
+                        else if (isCham)
+                        {
+                            float lum = (r * 0.30f + g * 0.50f + b * 0.20f) * vShade;
+                            fr = r * 0.52f * vShade + lum * aR * 0.68f;
+                            fg = g * 0.52f * vShade + lum * aG * 0.68f;
+                            fb = b * 0.52f * vShade + lum * aB * 0.68f;
+                        }
+                        else
+                        {
+                            fr = r * 0.96f * vShade;
+                            fg = g * 1.01f * vShade;
+                            fb = b * 1.09f * vShade;
+                        }
+                        int ir = fr < 0f ? 0 : (fr > 255f ? 255 : (int)fr);
+                        int ig = fg < 0f ? 0 : (fg > 255f ? 255 : (int)fg);
+                        int ib = fb < 0f ? 0 : (fb > 255f ? 255 : (int)fb);
+                        pxBuf[rowOff + x] = unchecked((int)0xFF000000) | (ir << 16) | (ig << 8) | ib;
                     }
-                    if (myGen == _armaDecodeGen)
-                    {
-                        _armaDecodedFrames = outFrames;
-                    }
-                });
+                }
+                _forestBgPixels = pxBuf;
             }
         }
 
@@ -1735,24 +1689,7 @@ namespace FrostEyePlayer
             int h = Math.Max(64, ClientSize.Height);
             Color accent = _settings.Theme == "chameleon" ? _adaptive : FrostPalette.Accent(_settings.Theme);
             EnsureForestBackdrop(w, h, _settings.Theme, accent);
-
-            // Real HUD-free Arma Reforger video ping-pong playback (18 fps -> ~2.9s seamless infinite loop!)
-            int[][] frames = _armaDecodedFrames;
-            if (frames != null && frames.Length > 1 && frames[0] != null && frames[0].Length == w * h)
-            {
-                _armaVideoTime += dt;
-                int n = frames.Length;
-                int cycle = n * 2 - 2; // ping-pong: 0..n-1..1
-                int step = ((int)(_armaVideoTime * 18f)) % cycle;
-                int fi = step < n ? step : (cycle - step);
-                int[] curPx = frames[fi];
-                if (curPx != null && curPx.Length == w * h)
-                {
-                    _forestBgPixels = curPx;
-                    _renderer.SetBackdrop(w, h, curPx);
-                }
-            }
-            else if (_forestBgPixels != null && _forestBgPixels.Length == w * h)
+            if (_forestBgPixels != null && _forestBgPixels.Length == w * h)
             {
                 _renderer.SetBackdrop(w, h, _forestBgPixels);
             }
@@ -1870,7 +1807,7 @@ namespace FrostEyePlayer
                         {
                             pg.Clear(Color.Transparent);
                             pg.SmoothingMode = SmoothingMode.AntiAlias;
-                            pg.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                            pg.TextRenderingHint = TextRenderingHint.AntiAlias;
                             pg.TranslateTransform(-_panelRect.X, -_panelRect.Y);
                             DrawLeftLibraryPanel(pg, theme, accent, 1f);
                         }
@@ -2028,89 +1965,117 @@ namespace FrostEyePlayer
             // Ultra-fast 1:1 native premultiplied blit (~0.4ms -> LOCKED 165 Hz!)
             g.DrawImageUnscaled(_solarCacheBmp, 0, 0);
 
-            // 2. Live drifting winter ground-mist veils + 3-layer wind-gusting snowfall + slanted snowdrift streaks!
-            float windGust = 0.72f + 0.38f * (float)Math.Sin(t * 0.85f) + (active ? _audioMeter.BassPulse * 0.55f : 0f);
-            float windShift = 28f * windGust;
-            // Subtle sweeping translucent mist clouds hugging the snowy clearing & tree roots
-            using (LinearGradientBrush mistBr = new LinearGradientBrush(
-                new Rectangle(stX, (int)(h * 0.62f), stW, (int)(h * 0.24f)),
-                Color.FromArgb(0, sunCore), Color.FromArgb(0, sunCore), LinearGradientMode.Horizontal))
+            // 2. Pre-bake soft radial bokeh snowflake + volumetric mist sprites ONCE (0 alloc, silky native 165 Hz!)
+            if (_bokehSprites == null)
             {
-                for (int m = 0; m < 2; m++)
+                _bokehSprites = new Bitmap[3];
+                int[] bSizes = new int[] { 6, 12, 24 };
+                for (int s = 0; s < 3; s++)
                 {
-                    float mSpeed = m == 0 ? 0.045f : 0.082f;
-                    float mFrac = ((t * mSpeed + m * 0.52f) % 1.4f) - 0.2f;
-                    float mx = stX + mFrac * stW;
-                    float mW = stW * (m == 0 ? 0.75f : 0.58f);
-                    float my = h * (m == 0 ? 0.70f : 0.76f);
-                    float mH = h * (m == 0 ? 0.14f : 0.10f);
-                    int mA = (int)((m == 0 ? 22 : 16) * (0.75f + 0.25f * (float)Math.Sin(t * 0.6f + m * 2f)));
-                    RectangleF mr = new RectangleF(mx - mW * 0.5f, my - mH * 0.5f, mW, mH);
-                    if (mr.Right < stX || mr.Left > stX + stW) continue;
-                    using (GraphicsPath mp = new GraphicsPath())
+                    int sz = bSizes[s];
+                    Bitmap bb = new Bitmap(sz, sz, PixelFormat.Format32bppPArgb);
+                    float c = sz * 0.5f, inv = 1f / c;
+                    int[] px = new int[sz * sz];
+                    for (int y = 0; y < sz; y++)
                     {
-                        mp.AddEllipse(mr);
-                        using (PathGradientBrush mb = new PathGradientBrush(mp))
+                        for (int x = 0; x < sz; x++)
                         {
-                            mb.CenterColor = Color.FromArgb(mA, isCrimson ? sunCore : Color.FromArgb(255, 200, 222, 246));
-                            mb.SurroundColors = new Color[] { Color.FromArgb(0, sunRim) };
-                            g.FillEllipse(mb, mr);
+                            float dx = (x + 0.5f - c) * inv;
+                            float dy = (y + 0.5f - c) * inv;
+                            float d = (float)Math.Sqrt(dx * dx + dy * dy);
+                            if (d >= 1f) continue;
+                            float a = s == 0 ? (float)Math.Pow(1f - d, 1.45)
+                                    : s == 1 ? (float)Math.Pow(1f - d, 1.9)
+                                    : (float)Math.Exp(-d * d * 4.0) * (1f - d * d);
+                            int ia = Math.Max(0, Math.Min(255, (int)(a * 255f)));
+                            int ir = Math.Min(ia, (int)(ia * 0.92f));
+                            int ig = Math.Min(ia, (int)(ia * 0.96f));
+                            px[y * sz + x] = (ia << 24) | (ir << 16) | (ig << 8) | ia;
                         }
                     }
+                    BitmapData bbd = bb.LockBits(new Rectangle(0, 0, sz, sz), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                    Marshal.Copy(px, 0, bbd.Scan0, px.Length);
+                    bb.UnlockBits(bbd);
+                    _bokehSprites[s] = bb;
                 }
             }
+            if (_mistSprite == null)
+            {
+                const int mw = 480, mh = 128;
+                Bitmap mb = new Bitmap(mw, mh, PixelFormat.Format32bppPArgb);
+                int[] px = new int[mw * mh];
+                for (int y = 0; y < mh; y++)
+                {
+                    float ny = (y + 0.5f - mh * 0.5f) / (mh * 0.5f);
+                    for (int x = 0; x < mw; x++)
+                    {
+                        float nx = (x + 0.5f - mw * 0.5f) / (mw * 0.5f);
+                        float d2 = nx * nx + ny * ny;
+                        if (d2 >= 1f) continue;
+                        float wave = 0.72f + 0.28f * (float)Math.Sin(nx * 5.0f + ny * 2.2f);
+                        float a = (float)Math.Exp(-d2 * 3.0f) * (1f - d2) * wave * 0.14f;
+                        int ia = Math.Max(0, Math.Min(255, (int)(a * 255f)));
+                        int ir = Math.Min(ia, (int)(ia * 0.78f));
+                        int ig = Math.Min(ia, (int)(ia * 0.88f));
+                        px[y * mw + x] = (ia << 24) | (ir << 16) | (ig << 8) | ia;
+                    }
+                }
+                BitmapData mbd = mb.LockBits(new Rectangle(0, 0, mw, mh), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                Marshal.Copy(px, 0, mbd.Scan0, px.Length);
+                mb.UnlockBits(mbd);
+                _mistSprite = mb;
+            }
 
-            using (SolidBrush haloB = new SolidBrush(Color.White))
+            // Live drifting volumetric mist clouds hugging the treeline & snowy clearing (true native 165 Hz!)
+            float windGust = 0.75f + 0.35f * (float)Math.Sin(t * 0.65f) + (active ? _audioMeter.BassPulse * 0.45f : 0f);
+            float mistSpan = stW + 520f;
+            for (int m = 0; m < 3; m++)
+            {
+                float spd = m == 0 ? 0.030f : (m == 1 ? 0.052f : 0.075f);
+                float mx = stX + ((((t * spd + m * 0.34f) % 1f) + 1f) % 1f) * mistSpan - 480f;
+                float my = h * (m == 0 ? 0.60f : (m == 1 ? 0.67f : 0.73f)) + (float)Math.Sin(t * 0.45f + m * 2.1f) * 6f;
+                g.DrawImageUnscaled(_mistSprite, (int)mx, (int)my);
+            }
+
+            // True 165 Hz 3-layer bokeh falling snow + twinkling stars + subtle wind drift streaks!
             using (SolidBrush coreB = new SolidBrush(Color.White))
             using (Pen windPen = new Pen(Color.White, 1.0f))
             {
                 windPen.StartCap = LineCap.Round;
                 windPen.EndCap = LineCap.Round;
-                // Subtle twinkling stars tucked naturally in upper starry sky above treeline
-                for (int s = 0; s < 18; s++)
+                for (int s = 0; s < 22; s++)
                 {
                     float seed = s * 1.6180339f + 2.3f;
                     float sx = stX + ((seed * 347.3f) % 1f) * stW;
-                    float sy = ((seed * 521.7f) % 0.44f) * h;
-                    float tw = 0.5f + 0.5f * (float)Math.Sin(t * (1.0f + (s % 4) * 0.35f) + seed * 8f);
+                    float sy = ((seed * 521.7f) % 0.45f) * h;
+                    float tw = 0.5f + 0.5f * (float)Math.Sin(t * (0.9f + (s % 4) * 0.32f) + seed * 8f);
                     int sa = Math.Max(0, Math.Min(255, (int)(tw * (active ? 115 : 85))));
-                    if (sa < 4) continue;
-                    float sr = (s % 5 == 0) ? 1.35f : 0.85f;
+                    if (sa < 5) continue;
+                    float sr = (s % 5 == 0) ? 1.25f : 0.85f;
                     coreB.Color = Color.FromArgb(sa, (s % 3 == 0) ? sunCore : Color.White);
                     g.FillEllipse(coreB, sx - sr, sy - sr, sr * 2f, sr * 2f);
                 }
 
-                // 3-layer infinite wind-blown snowfall across entire stage with smooth travelling gusts
-                for (int i = 0; i < 68; i++)
+                float driftBase = t * (26f * windGust);
+                for (int i = 0; i < 108; i++)
                 {
                     float seed = i * 1.6180339f;
-                    int layer = i % 3; // 0=far misty, 1=mid crisp, 2=close soft bokeh
-                    float fallSpeed = layer == 0 ? 0.048f : (layer == 1 ? 0.098f : 0.162f);
+                    int layer = (i < 48) ? 0 : (i < 88 ? 1 : 2); // 0=far crisp, 1=mid soft, 2=near bokeh
+                    float fallSpeed = layer == 0 ? 0.044f : (layer == 1 ? 0.088f : 0.148f);
                     float yBase = (seed * 619.7f) % 1f;
                     float xBase = (seed * 347.3f) % 1f;
                     float yFrac = (yBase + t * fallSpeed) % 1f;
-                    float sway = (float)Math.Sin(t * (0.9f + layer * 0.42f) + seed * 9.0f) * (layer == 2 ? 26f : 14f);
-                    float driftX = (t * (windShift * (0.45f + layer * 0.65f))) % (stW + 80f);
-                    float px = stX + (((xBase * (stW + 80f) + driftX + sway) % (stW + 80f)) + (stW + 80f)) % (stW + 80f) - 40f;
-                    float py = yFrac * (h + 24f) - 12f;
-
-                    float edgeFade = Math.Min(1f, Math.Min(yFrac * 8f, (1f - yFrac) * 8f));
-                    int alpha = (int)((layer == 0 ? 68 : (layer == 1 ? 140 : 118)) * edgeFade);
-                    if (alpha < 6) continue;
-                    float r = layer == 0 ? 0.85f : (layer == 1 ? 1.45f : 2.35f);
-                    if (layer == 2)
+                    float sway = (float)Math.Sin(t * (0.75f + layer * 0.35f) + seed * 9.0f) * (layer == 2 ? 28f : 14f);
+                    float wrapW = stW + 80f;
+                    float px = stX + (((xBase * wrapW + driftBase * (0.40f + layer * 0.55f) + sway) % wrapW) + wrapW) % wrapW - 40f;
+                    float py = yFrac * (h + 36f) - 18f;
+                    int sz = layer == 0 ? 4 : (layer == 1 ? 8 : 16);
+                    g.DrawImage(_bokehSprites[layer], px - sz * 0.5f, py - sz * 0.5f, sz, sz);
+                    if (layer == 2 && i % 2 == 0)
                     {
-                        haloB.Color = Color.FromArgb((int)(alpha * 0.36f), Color.FromArgb(255, 226, 238, 255));
-                        g.FillEllipse(haloB, px - r * 2.1f, py - r * 2.1f, r * 4.2f, r * 4.2f);
-                    }
-                    coreB.Color = Color.FromArgb(alpha, Color.FromArgb(255, 240, 246, 255));
-                    g.FillEllipse(coreB, px - r, py - r, r * 2f, r * 2f);
-                    // Subtle motion streak on fast mid/close flakes during wind gusts!
-                    if (layer >= 1 && windGust > 0.85f && i % 2 == 0)
-                    {
-                        float tail = (layer == 2 ? 8.5f : 5.2f) * windGust;
-                        windPen.Color = Color.FromArgb((int)(alpha * 0.34f), 235, 244, 255);
-                        g.DrawLine(windPen, px, py, px - tail, py - tail * 0.55f);
+                        float tail = 6.5f * windGust;
+                        windPen.Color = Color.FromArgb(46, 226, 240, 255);
+                        g.DrawLine(windPen, px, py, px - tail, py - tail * 0.52f);
                     }
                 }
             }
@@ -3171,9 +3136,9 @@ namespace FrostEyePlayer
 
                     int textX = r.X + 16;
                     int textW = Math.Max(40, r.Width - 16 - 58);
-                    DrawTextFast(g, "ПЕРСОНАЛЬНЫЙ ПОТОК", _fontBadge,
-                        new Rectangle(textX, r.Y + 14, textW, 14),
-                        Color.FromArgb(revTxtA, accent), _sfLeft);
+                    DrawTextFast(g, "Персональный поток", _fontSub,
+                        new Rectangle(textX, r.Y + 13, textW, 16),
+                        Color.FromArgb((int)(revTxtA * 0.85f), accent), _sfLeft);
 
                     DrawTextFast(g, card.Title, _fontBrand,
                         new Rectangle(textX, r.Y + 29, textW, 24),
@@ -3181,10 +3146,10 @@ namespace FrostEyePlayer
 
                     DrawTextFast(g, card.Subtitle, _fontSub,
                         new Rectangle(textX, r.Y + 53, textW, 17),
-                        Color.FromArgb((int)(revTxtA * 0.90f), FrostPalette.TextSecondary), _sfLeft);
+                        Color.FromArgb((int)(revTxtA * 0.72f), FrostPalette.TextSecondary), _sfLeft);
 
                     Rectangle playC = new Rectangle(r.Right - 48, r.Y + (r.Height - 32) / 2, 32, 32);
-                    using (SolidBrush pcBg = new SolidBrush(Color.FromArgb(revTxtA, hover ? 255 : 242, hover ? 255 : 245, hover ? 255 : 252)))
+                    using (SolidBrush pcBg = new SolidBrush(Color.FromArgb(revTxtA, hover ? 255 : 240, hover ? 255 : 243, hover ? 255 : 249)))
                     {
                         g.FillEllipse(pcBg, playC);
                     }
@@ -3194,7 +3159,7 @@ namespace FrostEyePlayer
                 }
                 else
                 {
-                    // 2026 Apple Music / Linear row: frosted glass icon/monogram tile + clean borderless spacing + subtle glide chevron (NO 2007 dividers, NO screaming "ПЛЕЙЛИСТ"!)
+                    // Calm modern dark-mode tile: unified frosted charcoal glass + delicate monochrome icon or clean index (no loud neon boxes!)
                     Rectangle tileR = new Rectangle(r.X + 10, r.Y + (r.Height - 36) / 2, 36, 36);
                     string lowTitle = (card.Title ?? "").ToLowerInvariant();
                     bool isLiked = (card.Id == "LL" || lowTitle.Contains("понравивш"));
@@ -3202,37 +3167,35 @@ namespace FrostEyePlayer
                     bool isWatchLater = (card.Id == "WL" || lowTitle.Contains("смотреть позже"));
                     bool isMix = (card.Category == "my_mix" || card.Category == "home_mix" || card.Id.StartsWith("RD", StringComparison.OrdinalIgnoreCase) || lowTitle.StartsWith("джем"));
 
-                    Color tileTint = isLiked ? Color.FromArgb(255, 244, 114, 146)
-                        : isFav ? gold
-                        : isWatchLater ? Color.FromArgb(255, 165, 180, 210)
-                        : isMix ? accent
-                        : Color.FromArgb(255, Math.Min(255, accent.R / 2 + 100), Math.Min(255, accent.G / 2 + 104), Math.Min(255, accent.B / 2 + 112));
+                    Color tileIconCol = isLiked ? Color.FromArgb(255, 228, 162, 180)
+                        : isFav ? Color.FromArgb(255, 222, 202, 152)
+                        : (hover ? accent : Color.FromArgb(255, 204, 212, 226));
 
                     using (GraphicsPath tp = FrostPaintHelper.CreateRoundedPath(tileR, 10))
-                    using (LinearGradientBrush tbg = new LinearGradientBrush(
-                        tileR,
-                        Color.FromArgb((int)((hover ? 52 : 34) * alphaMul * revAlpha), tileTint),
-                        Color.FromArgb((int)((hover ? 24 : 16) * alphaMul * revAlpha), 255, 255, 255),
-                        LinearGradientMode.ForwardDiagonal))
-                    using (Pen tPen = new Pen(Color.FromArgb((int)((hover ? 66 : 28) * alphaMul * revAlpha), tileTint), 1f))
+                    using (SolidBrush tbg = new SolidBrush(Color.FromArgb((int)((hover ? 26 : 15) * alphaMul * revAlpha), 255, 255, 255)))
+                    using (Pen tPen = new Pen(Color.FromArgb((int)((hover ? 38 : 18) * alphaMul * revAlpha), 255, 255, 255), 1f))
                     {
                         g.FillPath(tbg, tp);
                         g.DrawPath(tPen, tp);
                     }
 
-                    if (isLiked)
-                        VectorIcons.Draw(g, VectorIconType.Heart, new RectangleF(tileR.X + 9, tileR.Y + 9, 18, 18), Color.FromArgb(revTxtA, tileTint), 1.55f);
-                    else if (isFav)
-                        VectorIcons.Draw(g, VectorIconType.StarOutline, new RectangleF(tileR.X + 9, tileR.Y + 9, 18, 18), Color.FromArgb(revTxtA, tileTint), 1.55f);
-                    else if (isWatchLater)
-                        VectorIcons.Draw(g, VectorIconType.Clock, new RectangleF(tileR.X + 9, tileR.Y + 9, 18, 18), Color.FromArgb(revTxtA, tileTint), 1.5f);
-                    else if (isMix)
-                        VectorIcons.Draw(g, VectorIconType.Snowflake, new RectangleF(tileR.X + 9, tileR.Y + 9, 18, 18), Color.FromArgb(revTxtA, tileTint), 1.5f);
-                    else
+                    if (_activeTab == 0)
                     {
-                        string ch = string.IsNullOrWhiteSpace(card.Title) ? "♪" : card.Title.Trim().Substring(0, 1).ToUpperInvariant();
-                        DrawTextFast(g, ch, _fontBrand, tileR, Color.FromArgb((int)(revTxtA * 0.90f), tileTint), _sfCenter);
+                        // Calm numbered mix tile instead of 5 repetitive bright cyan snowflakes!
+                        string idxText = (i < 9 ? "0" : "") + (i + 1).ToString();
+                        DrawTextFast(g, idxText, _fontSub, tileR,
+                            Color.FromArgb((int)(revTxtA * (hover ? 0.96f : 0.62f)), hover ? accent : Color.FromArgb(215, 222, 234)), _sfCenter);
                     }
+                    else if (isLiked)
+                        VectorIcons.Draw(g, VectorIconType.Heart, new RectangleF(tileR.X + 10, tileR.Y + 10, 16, 16), Color.FromArgb((int)(revTxtA * 0.90f), tileIconCol), 1.45f);
+                    else if (isFav)
+                        VectorIcons.Draw(g, VectorIconType.StarOutline, new RectangleF(tileR.X + 10, tileR.Y + 10, 16, 16), Color.FromArgb((int)(revTxtA * 0.90f), tileIconCol), 1.45f);
+                    else if (isWatchLater)
+                        VectorIcons.Draw(g, VectorIconType.Clock, new RectangleF(tileR.X + 10, tileR.Y + 10, 16, 16), Color.FromArgb((int)(revTxtA * 0.80f), tileIconCol), 1.45f);
+                    else if (isMix)
+                        VectorIcons.Draw(g, VectorIconType.Sliders, new RectangleF(tileR.X + 10, tileR.Y + 10, 16, 16), Color.FromArgb((int)(revTxtA * 0.78f), tileIconCol), 1.45f);
+                    else
+                        VectorIcons.Draw(g, VectorIconType.MusicNote, new RectangleF(tileR.X + 10, tileR.Y + 10, 16, 16), Color.FromArgb((int)(revTxtA * 0.76f), tileIconCol), 1.45f);
 
                     int textX = tileR.Right + 12;
                     int rightEdge = r.Right - ((saved || hover) ? 38 : 26);
@@ -3972,15 +3935,15 @@ namespace FrostEyePlayer
             if (active || hover)
             {
                 using (SolidBrush bg = new SolidBrush(active
-                    ? Color.FromArgb((int)(42 * alphaMul), activeColor)
-                    : Color.FromArgb((int)(24 * alphaMul), 255, 255, 255)))
+                    ? Color.FromArgb((int)(22 * alphaMul), activeColor)
+                    : Color.FromArgb((int)(18 * alphaMul), 255, 255, 255)))
                 {
                     g.FillEllipse(bg, rect);
                 }
             }
-            Color fg = active ? activeColor : (hover ? FrostPalette.TextPrimary : FrostPalette.TextSecondary);
+            Color fg = active ? activeColor : (hover ? FrostPalette.TextPrimary : Color.FromArgb(180, 188, 202));
             VectorIcons.Draw(g, icon, new RectangleF(rect.X + (rect.Width - iconSize) * 0.5f, rect.Y + (rect.Height - iconSize) * 0.5f, iconSize, iconSize),
-                Color.FromArgb((int)(255 * alphaMul), fg), 1.55f);
+                Color.FromArgb((int)(255 * alphaMul), fg), 1.45f);
         }
 
         private void DrawSettingsOverlay(Graphics g, string theme, Color accent)
@@ -7552,7 +7515,9 @@ namespace FrostEyePlayer
                 if (_auraBmp != null) { _auraBmp.Dispose(); _auraBmp = null; }
             if (_panelCacheBmp != null) { _panelCacheBmp.Dispose(); _panelCacheBmp = null; }
             if (_solarCacheBmp != null) { _solarCacheBmp.Dispose(); _solarCacheBmp = null; }
-            _armaDecodedFrames = null;
+            if (_forestRawBmp != null) { _forestRawBmp.Dispose(); _forestRawBmp = null; }
+            if (_mistSprite != null) { _mistSprite.Dispose(); _mistSprite = null; }
+            if (_bokehSprites != null) { foreach (var bs in _bokehSprites) { if (bs != null) bs.Dispose(); } _bokehSprites = null; }
                 if (_auraImgAttr != null) { _auraImgAttr.Dispose(); _auraImgAttr = null; }
                 if (_trackContextMenu != null) { _trackContextMenu.Dispose(); }
                 if (_devicePickerMenu != null) { _devicePickerMenu.Dispose(); }
