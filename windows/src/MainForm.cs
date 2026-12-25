@@ -1980,8 +1980,12 @@ namespace FrostEyePlayer
                         float panelVis = _panelIntro * _panelOpenAmt;
                         if (panelVis > 0.02f && _panelRect.Width > 40 && _panelRect.Height > 40)
                         {
-                            // Extra-transparent Apple Liquid Glass frosted blur of the moving 1080p storm!
-                            DrawFrostedBackdrop(g, _panelRect, 20, theme, accent, panelVis, 46);
+                            // True 80% transparent clear glass (20% tint = alpha 51) directly over crisp live 1080p winter storm!
+                            using (GraphicsPath gpPanel = FrostPaintHelper.CreateRoundedPath(_panelRect, 20))
+                            using (SolidBrush clearVeil = new SolidBrush(FrostPalette.GlassCardBg(theme, (int)(51 * panelVis))))
+                            {
+                                g.FillPath(clearVeil, gpPanel);
+                            }
                         }
                         if (panelVis >= 0.995f && _panelRect.Width > 40 && _panelRect.Height > 40)
                         {
@@ -3136,39 +3140,16 @@ namespace FrostEyePlayer
             using (GraphicsPath p = FrostPaintHelper.CreateRoundedPath(_panelRect, 20))
             using (LinearGradientBrush glassSheen = new LinearGradientBrush(
                 _panelRect,
-                Color.FromArgb((int)(34 * alphaMul), 255, 255, 255),
-                Color.FromArgb((int)(4 * alphaMul), 255, 255, 255),
+                Color.FromArgb((int)(20 * alphaMul), 255, 255, 255),
+                Color.FromArgb((int)(2 * alphaMul), 255, 255, 255),
                 LinearGradientMode.ForwardDiagonal))
-            using (Pen border = new Pen(FrostPalette.GlassCardBorder((int)(74 * alphaMul)), 1f))
+            using (Pen border = new Pen(FrostPalette.GlassCardBorder((int)(64 * alphaMul)), 1f))
             {
                 g.FillPath(glassSheen, p);
-                // Seamless full-height Apple Liquid Glass mood wash tinted by active theme / Chameleon album!
-                GraphicsState washClip = g.Save();
-                g.SetClip(p, CombineMode.Intersect);
-                Rectangle washRect = new Rectangle(_panelRect.X, _panelRect.Y, _panelRect.Width, _panelRect.Height);
-                using (LinearGradientBrush wash = new LinearGradientBrush(
-                    washRect,
-                    Color.FromArgb((int)(22 * alphaMul), accent),
-                    Color.FromArgb(0, accent),
-                    LinearGradientMode.ForwardDiagonal))
-                {
-                    g.FillRectangle(wash, washRect);
-                }
-                // Faint bottom liquid specular bounce
-                Rectangle botGlow = new Rectangle(_panelRect.X, _panelRect.Bottom - 120, _panelRect.Width, 120);
-                using (LinearGradientBrush bbg = new LinearGradientBrush(
-                    botGlow,
-                    Color.FromArgb(0, 255, 255, 255),
-                    Color.FromArgb((int)(14 * alphaMul), 220, 236, 255),
-                    LinearGradientMode.Vertical))
-                {
-                    g.FillRectangle(bbg, botGlow);
-                }
-                g.Restore(washClip);
+                // Ultra-subtle specular top & left catchlights (pure clear glass — NO heavy milk/fog wash blocking the forest!)
                 g.DrawPath(border, p);
-                // Crisp visionOS Liquid Glass top & left specular rim catchlights
-                using (Pen topLine = new Pen(Color.FromArgb((int)(128 * alphaMul), 255, 255, 255), 1f))
-                using (Pen sideLine = new Pen(Color.FromArgb((int)(54 * alphaMul), 255, 255, 255), 1f))
+                using (Pen topLine = new Pen(Color.FromArgb((int)(108 * alphaMul), 255, 255, 255), 1f))
+                using (Pen sideLine = new Pen(Color.FromArgb((int)(42 * alphaMul), 255, 255, 255), 1f))
                 {
                     g.DrawLine(topLine, _panelRect.X + 20, _panelRect.Y + 1, _panelRect.Right - 20, _panelRect.Y + 1);
                     g.DrawLine(sideLine, _panelRect.X + 1, _panelRect.Y + 22, _panelRect.X + 1, _panelRect.Bottom - 22);
@@ -3627,20 +3608,6 @@ namespace FrostEyePlayer
                 }
             }
 
-            var view = _listViewportRect;
-            if (view.Width > 0 && view.Height > 32)
-            {
-                Color bgc = FrostPalette.GlassCardBg(theme, (int)(txtA * 0.25f));
-                Color clear = Color.FromArgb(0, bgc);
-                // Only apply top scroll fade when ACTUALLY scrolled so the Hero Card top border is NEVER clipped!
-                if (_scrollPos > 2f)
-                {
-                    var top = new Rectangle(view.X, view.Y, view.Width, 12);
-                    using (var mask = new LinearGradientBrush(top, bgc, clear, LinearGradientMode.Vertical)) g.FillRectangle(mask, top);
-                }
-                var bottom = new Rectangle(view.X, view.Bottom - 16, view.Width, 16);
-                using (var mask = new LinearGradientBrush(bottom, clear, bgc, LinearGradientMode.Vertical)) g.FillRectangle(mask, bottom);
-            }
             DrawScrollbar(g, alphaMul);
         }
 
@@ -3779,16 +3746,6 @@ namespace FrostEyePlayer
                 }
             }
 
-            var view = _listViewportRect;
-            if (view.Width > 0 && view.Height > 32)
-            {
-                var top = new Rectangle(view.X, view.Y, view.Width, 14);
-                var bottom = new Rectangle(view.X, view.Bottom - 18, view.Width, 18);
-                Color bg = FrostPalette.GlassCardBg(theme, (int)(txtA * 0.25f));
-                Color clear = Color.FromArgb(0, bg);
-                using (var mask = new LinearGradientBrush(top, bg, clear, LinearGradientMode.Vertical)) g.FillRectangle(mask, top);
-                using (var mask = new LinearGradientBrush(bottom, clear, bg, LinearGradientMode.Vertical)) g.FillRectangle(mask, bottom);
-            }
             DrawScrollbar(g, alphaMul);
         }
 
@@ -3877,17 +3834,18 @@ namespace FrostEyePlayer
                     DrawTextFast(g, heroSub, _fontSub, subRect, Color.FromArgb(dockTxtA, FrostPalette.TextSecondary), _sfCenter);
                 }
 
-                // Floating Player Capsule (extra-transparent Liquid Glass matching left panel!)
-                DrawFrostedBackdrop(g, _dockRect, 22, theme, accent, dockA, 52);
+                // Floating Player Capsule (matching 78% transparent clear glass over crisp live video!)
                 using (GraphicsPath dockPath = FrostPaintHelper.CreateRoundedPath(_dockRect, 22))
+                using (SolidBrush dockVeil = new SolidBrush(FrostPalette.GlassCardBg(theme, (int)(56 * dockA))))
                 using (LinearGradientBrush dockSheen = new LinearGradientBrush(
                     _dockRect,
-                    Color.FromArgb((int)(34 * dockA), 255, 255, 255),
-                    Color.FromArgb((int)(5 * dockA), 255, 255, 255),
+                    Color.FromArgb((int)(20 * dockA), 255, 255, 255),
+                    Color.FromArgb((int)(3 * dockA), 255, 255, 255),
                     LinearGradientMode.Vertical))
-                using (Pen dockBorder = new Pen(FrostPalette.GlassCardBorder((int)(72 * dockA)), 1f))
-                using (Pen dockTopSheen = new Pen(Color.FromArgb((int)(126 * dockA), 255, 255, 255), 1f))
+                using (Pen dockBorder = new Pen(FrostPalette.GlassCardBorder((int)(64 * dockA)), 1f))
+                using (Pen dockTopSheen = new Pen(Color.FromArgb((int)(108 * dockA), 255, 255, 255), 1f))
                 {
+                    g.FillPath(dockVeil, dockPath);
                     g.FillPath(dockSheen, dockPath);
                     g.DrawPath(dockBorder, dockPath);
                     g.DrawLine(dockTopSheen, _dockRect.X + 22, _dockRect.Y + 1, _dockRect.Right - 22, _dockRect.Y + 1);
