@@ -9,13 +9,29 @@ YouTube + SoundCloud в одной библиотеке · 3D ASCII-глаз п�
 
 <br/>
 
-[![Скачать для Windows](https://img.shields.io/badge/Скачать_для_Windows-EyePlayer--Win.zip_(68.5_МБ)-0EA5E9?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arimamaxon-max/EyePlayer/releases/latest/download/EyePlayer-Win.zip)
+[![Скачать для Windows](https://img.shields.io/badge/Скачать_для_Windows-EyePlayer--Win.zip_(74.3_МБ)-0EA5E9?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arimamaxon-max/EyePlayer/releases/latest/download/EyePlayer-Win.zip)
 &nbsp;
-[![Скачать для Android](https://img.shields.io/badge/Скачать_для_Android-EyePlayer--Android.apk_(21.8_МБ)-34D399?style=for-the-badge&logo=android&logoColor=white)](https://github.com/arimamaxon-max/EyePlayer/releases/latest/download/EyePlayer-Android.apk)
+[![Скачать для Android](https://img.shields.io/badge/Скачать_для_Android-EyePlayer--Android.apk_(22.0_МБ)-34D399?style=for-the-badge&logo=android&logoColor=white)](https://github.com/arimamaxon-max/EyePlayer/releases/latest/download/EyePlayer-Android.apk)
 
 <sub>[Все версии и список изменений →](https://github.com/arimamaxon-max/EyePlayer/releases/latest)</sub>
 
 </div>
+
+---
+
+## Скриншоты
+
+<p align="center">
+  <img src="assets/eyeplayer-pc-mixes.jpg" width="100%" alt="EyePlayer для Windows — джемы и 3D ASCII-глаз на фоне зимнего леса" />
+  <br/>
+  <sub><b>Windows:</b> прозрачное стекло 80% поверх анимированного зимнего леса, живой 3D ASCII-глаз и вкладка «Джемы»</sub>
+</p>
+
+<p align="center">
+  <img src="assets/eyeplayer-pc-queue.jpg" width="100%" alt="EyePlayer для Windows — очередь с обложками и waveform-плеером" />
+  <br/>
+  <sub><b>Windows:</b> очередь с мини-обложками, бейджами YT/SC, эквалайзером и капсульным плеером с waveform-перемоткой</sub>
+</p>
 
 ---
 
@@ -47,6 +63,7 @@ YouTube + SoundCloud в одной библиотеке · 3D ASCII-глаз п�
 
 Без входа работают поиск, публичные плейлисты и треки SoundCloud.  
 Если войти в **один и тот же Google / YouTube аккаунт** на ПК и на телефоне (**Настройки ⚙ → «Войти в YouTube»**):
+
 - Откроются твои личные **джемы** и **плейлисты YouTube**.
 - Вкладка **«Избранное»** автоматически синхронизируется между ПК и Android через отдельный **приватный** плейлист **`EyePlayer Favorites`** (туда попадают **только** треки, которым ты поставил ★ внутри EyePlayer — без случайных роликов из обычных лайков YouTube).
 
@@ -55,10 +72,11 @@ YouTube + SoundCloud в одной библиотеке · 3D ASCII-глаз п�
 ## Основные фишки
 
 - **Единый плеер YouTube + SoundCloud** — поиск, ссылки на треки/плейлисты, авто-подбор альтернативы с другого источника, если один не ответил.
-- **Живой 3D ASCII-глаз** — реагирует на бас и взгляд курсора (на ПК) + полноэкранный режим **«Только глаз»** на Android *(тап — выход, двойной тап — пауза/старт, свайпы — переключение треков)*.
-- **Оформление** — темы `Obsidian`, `Frost`, `Crimson`, `Chameleon` (цвет под обложку), свайп глаз/обложка, waveform-перемотка, синхронные тексты песен (**LRCLIB**).
+- **Мгновенный старт** — на ПК работает `VISIONOS 0.1` с предпроверкой ссылок и живым fallback на `yt-dlp`; на Android `OkHttpStreamDataSource` с общим `ConnectionPool`, приоритетом `Opus/WebM` и прогревом ссылок следующих треков.
+- **Живой 3D ASCII-глаз** — реагирует на бас и взгляд курсора (на ПК), режим **«Только глаз»** + **полный экран на ПК** (`F11` / кнопка в углу / двойной клик по шапке).
+- **Оформление** — темы `Obsidian`, `Frost`, `Crimson`, `Chameleon` (цвет под обложку), прозрачное стекло поверх анимированного зимнего леса, waveform-перемотка, синхронные тексты песен (**LRCLIB**).
 - **Звук** — пресеты (`Bass`, `Slowed`, `Nightcore`), скорость, 5-полосный эквалайзер, Auto-EQ, кроссфейд, таймер сна, повтор трека или плейлиста.
-- **Офлайн и мобильный кэш** — на Android следующие треки автоматически предзагружаются в локальный кэш (до 250 МБ, можно очистить в Настройках), чтобы музыка не обрывалась при плохом интернете.
+- **Офлайн и мобильный кэш** — на Android следующие треки автоматически предзагружаются в локальный кэш (можно очистить в Настройках), чтобы музыка не обрывалась при плохом интернете.
 - **Wi-Fi перенос** — синхронизация медиатеки с ПК на телефон в локальной сети (**Настройки → «Wi-Fi → Телефон»**).
 
 ---
@@ -68,14 +86,14 @@ YouTube + SoundCloud в одной библиотеке · 3D ASCII-глаз п�
 ```text
 windows/   — исходники ПК-версии (C# WinForms, .NET Framework 4)
 android/   — исходники Android-версии (Kotlin, Jetpack Compose, Media3 ExoPlayer)
-assets/    — иконка EyePlayer
+assets/    — иконка и скриншоты EyePlayer
 ```
 
 ### Windows
 ```powershell
 cd windows
 .\setup_deps.ps1   # скачивает mpv.exe и yt-dlp.exe в bin/
-.\build.ps1        # собирает FrostEyePlayer.exe
+.\build.ps1        # собирает EyePlayer.exe
 ```
 
 ### Android
