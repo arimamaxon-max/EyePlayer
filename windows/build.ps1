@@ -27,7 +27,10 @@ $ArgsList = @(
     "/reference:System.Drawing.dll",
     "/reference:System.Windows.Forms.dll",
     "/reference:System.Net.Http.dll",
-    "/reference:System.Web.Extensions.dll"
+    "/reference:System.Web.Extensions.dll",
+    "/reference:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationCore.dll",
+    "/reference:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll",
+    "/reference:System.Xaml.dll"
 )
 if (Test-Path $IconPath) {
     $ArgsList += "/win32icon:$IconPath"
