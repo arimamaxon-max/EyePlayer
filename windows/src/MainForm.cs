@@ -170,6 +170,9 @@ namespace FrostEyePlayer
         private int _panelCoverRev = 0;
         private Bitmap _solarCacheBmp;
         private long _solarCacheKey = -1;
+        private Bitmap _forestRawBmp;
+        private int[] _forestBgPixels;
+        private long _forestBgKey = -1;
         private float _listRevealAmt = 1f;
         private float _subPillX = 0f;
         private float _subPillW = 64f;
@@ -637,6 +640,10 @@ namespace FrostEyePlayer
                 using (System.IO.Stream hr = asm.GetManifestResourceStream("FrostEyePlayer.hand_right.png"))
                 {
                     if (hr != null) { using (Image raw = Image.FromStream(hr)) { _handRightBmp = new Bitmap(raw); } }
+                }
+                using (System.IO.Stream nf = asm.GetManifestResourceStream("FrostEyePlayer.night_forest.jpg"))
+                {
+                    if (nf != null) { using (Image raw = Image.FromStream(nf)) { _forestRawBmp = new Bitmap(raw); } }
                 }
             }
             catch { }
@@ -1248,7 +1255,7 @@ namespace FrostEyePlayer
             if (Width <= 0 || Height <= 0 || _miniMode) return;
             Point clientPt = PointToClient(Cursor.Position);
             float eyeCenterX = Lerp(0.50f, 0.70f, _panelOpenAmt) * ClientSize.Width;
-            float eyeCenterY = 0.40f * ClientSize.Height;
+            float eyeCenterY = 0.355f * ClientSize.Height;
             float nx = (clientPt.X - eyeCenterX) / Math.Max(180f, ClientSize.Width * 0.45f);
             float ny = (clientPt.Y - eyeCenterY) / Math.Max(150f, ClientSize.Height * 0.45f);
             _normMouse = new PointF(nx, ny);
@@ -1578,15 +1585,107 @@ namespace FrostEyePlayer
             return a + (b - a) * t;
         }
 
+        private void EnsureForestBackdrop(int w, int h, string theme, Color accent)
+        {
+            if (_forestRawBmp == null || w <= 0 || h <= 0) return;
+            long key = unchecked(((long)w * 73856093L) ^ ((long)h * 19349663L) ^ ((theme ?? "").GetHashCode()) ^ (theme == "chameleon" ? accent.ToArgb() : 0));
+            if (_forestBgPixels != null && _forestBgPixels.Length == w * h && _forestBgKey == key) return;
+            _forestBgKey = key;
+
+            using (Bitmap scaled = new Bitmap(w, h, PixelFormat.Format32bppRgb))
+            using (Graphics sg = Graphics.FromImage(scaled))
+            {
+                sg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                sg.SmoothingMode = SmoothingMode.HighSpeed;
+                float srcAspect = (float)_forestRawBmp.Width / Math.Max(1, _forestRawBmp.Height);
+                float dstAspect = (float)w / Math.Max(1, h);
+                RectangleF srcRect;
+                if (dstAspect > srcAspect)
+                {
+                    float sh = _forestRawBmp.Width / dstAspect;
+                    float sy = (_forestRawBmp.Height - sh) * 0.42f;
+                    srcRect = new RectangleF(0f, Math.Max(0f, sy), _forestRawBmp.Width, sh);
+                }
+                else
+                {
+                    float sw = _forestRawBmp.Height * dstAspect;
+                    // Shift crop slightly left so the dipping treeline clearing sits cleanly behind the right eye stage!
+                    float sx = (_forestRawBmp.Width - sw) * 0.62f;
+                    srcRect = new RectangleF(Math.Max(0f, sx), 0f, sw, _forestRawBmp.Height);
+                }
+                sg.DrawImage(_forestRawBmp, new RectangleF(0f, 0f, w, h), srcRect, GraphicsUnit.Pixel);
+
+                int count = w * h;
+                if (_forestBgPixels == null || _forestBgPixels.Length != count) _forestBgPixels = new int[count];
+                BitmapData bd = scaled.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+                try { Marshal.Copy(bd.Scan0, _forestBgPixels, 0, count); }
+                finally { scaled.UnlockBits(bd); }
+
+                bool isObs = string.Equals(theme, "obsidian", StringComparison.OrdinalIgnoreCase);
+                bool isCrim = string.Equals(theme, "crimson", StringComparison.OrdinalIgnoreCase);
+                bool isCham = string.Equals(theme, "chameleon", StringComparison.OrdinalIgnoreCase);
+                float aR = accent.R / 255f, aG = accent.G / 255f, aB = accent.B / 255f;
+
+                for (int y = 0; y < h; y++)
+                {
+                    float ny = y / (float)Math.Max(1, h - 1);
+                    // Gentle moonlight darkening over bottom dock and top edges so UI stays crisp
+                    float vShade = 0.88f - 0.16f * (ny > 0.72f ? (ny - 0.72f) / 0.28f : 0f);
+                    int rowOff = y * w;
+                    for (int x = 0; x < w; x++)
+                    {
+                        int px = _forestBgPixels[rowOff + x];
+                        int r = (px >> 16) & 0xFF;
+                        int g = (px >> 8) & 0xFF;
+                        int b = px & 0xFF;
+                        float fr, fg, fb;
+                        if (isObs)
+                        {
+                            float lum = (r * 0.28f + g * 0.56f + b * 0.16f) * vShade * 0.86f;
+                            fr = lum * 0.94f; fg = lum * 0.96f; fb = lum * 1.02f;
+                        }
+                        else if (isCrim)
+                        {
+                            float lum = (r * 0.30f + g * 0.50f + b * 0.20f) * vShade;
+                            fr = lum * 1.18f + 10f * (1f - ny * 0.5f);
+                            fg = lum * 0.62f;
+                            fb = lum * 0.72f + 4f;
+                        }
+                        else if (isCham)
+                        {
+                            float lum = (r * 0.30f + g * 0.50f + b * 0.20f) * vShade;
+                            fr = r * 0.50f * vShade + lum * aR * 0.68f;
+                            fg = g * 0.50f * vShade + lum * aG * 0.68f;
+                            fb = b * 0.50f * vShade + lum * aB * 0.68f;
+                        }
+                        else
+                        {
+                            // Frost: pure cinematic arctic midnight navy moonlight!
+                            fr = r * 0.88f * vShade;
+                            fg = g * 0.94f * vShade;
+                            fb = b * 1.04f * vShade;
+                        }
+                        int ir = fr < 0f ? 0 : (fr > 255f ? 255 : (int)fr);
+                        int ig = fg < 0f ? 0 : (fg > 255f ? 255 : (int)fg);
+                        int ib = fb < 0f ? 0 : (fb > 255f ? 255 : (int)fb);
+                        _forestBgPixels[rowOff + x] = unchecked((int)0xFF000000) | (ir << 16) | (ig << 8) | ib;
+                    }
+                }
+            }
+            _renderer.SetBackdrop(w, h, _forestBgPixels);
+        }
+
         private void RenderBackgroundFrame(float dt)
         {
             int w = Math.Max(64, ClientSize.Width);
             int h = Math.Max(64, ClientSize.Height);
+            Color accent = _settings.Theme == "chameleon" ? _adaptive : FrostPalette.Accent(_settings.Theme);
+            EnsureForestBackdrop(w, h, _settings.Theme, accent);
             float eyeCenterX = Lerp(0.50f, 0.70f, _panelOpenAmt * _panelIntro);
-            float eyeCenterY = 0.40f;
+            float eyeCenterY = 0.355f;
             float energy = (_isPlaying && !_isPaused) ? Clamp01(_audioMeter.Level * 0.75f + _audioMeter.BassPulse * 0.55f) : 0.0f;
             _currentBg = _renderer.RenderFrame(w, h, dt, _normMouse, _isPlaying && !_isPaused, _settings.Theme, eyeCenterX, eyeCenterY, energy);
-            if (_settings.Theme == "chameleon" && _currentBg != null)
+            if (_settings.Theme == "chameleon" && _currentBg != null && _forestBgPixels == null)
             {
                 if (_lastTint != _adaptive)
                 {
@@ -1853,28 +1952,49 @@ namespace FrostEyePlayer
             // Ultra-fast 1:1 native premultiplied blit (~0.4ms -> LOCKED 165 Hz!)
             g.DrawImageUnscaled(_solarCacheBmp, 0, 0);
 
-            // 2. Calm sunlit dust motes / delicate ambient bokeh drifting slowly upward
+            // 2. Live seamless 3-layer falling winter snowfall + twinkling upper sky stars (165 Hz smooth loop!)
+            float windShift = active ? (18f + _audioMeter.BassPulse * 24f) : 14f;
             using (SolidBrush haloB = new SolidBrush(Color.White))
             using (SolidBrush coreB = new SolidBrush(Color.White))
             {
-                for (int i = 0; i < 24; i++)
+                // Subtle twinkling stars tucked naturally in upper starry sky above treeline
+                for (int s = 0; s < 18; s++)
+                {
+                    float seed = s * 1.6180339f + 2.3f;
+                    float sx = stX + ((seed * 347.3f) % 1f) * stW;
+                    float sy = ((seed * 521.7f) % 0.52f) * h;
+                    float tw = 0.5f + 0.5f * (float)Math.Sin(t * (1.0f + (s % 4) * 0.35f) + seed * 8f);
+                    int sa = Math.Max(0, Math.Min(255, (int)(tw * (active ? 115 : 85))));
+                    if (sa < 4) continue;
+                    float sr = (s % 5 == 0) ? 1.35f : 0.85f;
+                    coreB.Color = Color.FromArgb(sa, (s % 3 == 0) ? sunCore : Color.White);
+                    g.FillEllipse(coreB, sx - sr, sy - sr, sr * 2f, sr * 2f);
+                }
+
+                // 3-layer infinite falling snow across entire stage with soft sinusoidal wind sway
+                for (int i = 0; i < 64; i++)
                 {
                     float seed = i * 1.6180339f;
-                    float xBase = ((seed * 347.3f) % 1f);
-                    float yBase = ((seed * 619.7f) % 1f);
-                    float speed = 0.0045f + (i % 5) * 0.0020f;
-                    float px = stX + (float)((xBase + Math.Sin(t * 0.25 + seed * 6.0) * 0.015) * stW);
-                    float py = (float)(((yBase - t * speed) % 1.0 + 1.0) % 1.0 * h);
-                    float pulse = 0.5f + 0.5f * (float)Math.Sin(t * (0.8f + (i % 4) * 0.25f) + seed * 9.0);
-                    int alpha = (int)(12 + pulse * (active ? 50 : 34));
-                    float r = (i % 5 == 0) ? 1.85f : (0.75f + (i % 3) * 0.35f);
-                    Color mc = (i % 3 == 0) ? sunCore : ((i % 2 == 0) ? Color.FromArgb(255, 238, 244, 255) : sunRim);
-                    if (i % 5 == 0)
+                    int layer = i % 3; // 0=far misty, 1=mid crisp, 2=close soft bokeh
+                    float fallSpeed = layer == 0 ? 0.042f : (layer == 1 ? 0.088f : 0.142f);
+                    float yBase = (seed * 619.7f) % 1f;
+                    float xBase = (seed * 347.3f) % 1f;
+                    float yFrac = (yBase + t * fallSpeed) % 1f;
+                    float sway = (float)Math.Sin(t * (0.7f + layer * 0.35f) + seed * 9.0f) * (layer == 2 ? 22f : 12f);
+                    float driftX = (t * (windShift * (0.35f + layer * 0.45f))) % (stW + 60f);
+                    float px = stX + (((xBase * (stW + 60f) + driftX + sway) % (stW + 60f)) + (stW + 60f)) % (stW + 60f) - 30f;
+                    float py = yFrac * (h + 24f) - 12f;
+
+                    float edgeFade = Math.Min(1f, Math.Min(yFrac * 8f, (1f - yFrac) * 8f));
+                    int alpha = (int)((layer == 0 ? 64 : (layer == 1 ? 132 : 112)) * edgeFade);
+                    if (alpha < 6) continue;
+                    float r = layer == 0 ? 0.85f : (layer == 1 ? 1.45f : 2.35f);
+                    if (layer == 2)
                     {
-                        haloB.Color = Color.FromArgb((int)(alpha * 0.32f), mc);
-                        g.FillEllipse(haloB, px - r * 2.5f, py - r * 2.5f, r * 5.0f, r * 5.0f);
+                        haloB.Color = Color.FromArgb((int)(alpha * 0.36f), Color.FromArgb(255, 226, 238, 255));
+                        g.FillEllipse(haloB, px - r * 2.1f, py - r * 2.1f, r * 4.2f, r * 4.2f);
                     }
-                    coreB.Color = Color.FromArgb(alpha, mc);
+                    coreB.Color = Color.FromArgb(alpha, Color.FromArgb(255, 240, 246, 255));
                     g.FillEllipse(coreB, px - r, py - r, r * 2f, r * 2f);
                 }
             }
@@ -1920,7 +2040,7 @@ namespace FrostEyePlayer
         {
             if (_renderer == null) return;
             float cx = Lerp(0.50f, 0.70f, _panelOpenAmt * _panelIntro) * ClientSize.Width;
-            float cy = 0.40f * ClientSize.Height;
+            float cy = 0.355f * ClientSize.Height;
             float gx, gy;
             _renderer.GetPupilScreenDirection(out gx, out gy);
 
@@ -2265,14 +2385,14 @@ namespace FrostEyePlayer
             if (_auraBmp == null) return;
 
             int cx = (int)(Lerp(0.50f, 0.70f, _panelOpenAmt * _panelIntro) * ClientSize.Width);
-            int cy = (int)(0.40f * ClientSize.Height);
+            int cy = (int)(0.355f * ClientSize.Height);
             g.DrawImageUnscaled(_auraBmp, cx - 190, cy - 130);
         }
 
         private void DrawEyeWaveVisualizer(Graphics g, Color accent)
         {
             float cx = Lerp(0.50f, 0.70f, _panelOpenAmt * _panelIntro) * ClientSize.Width;
-            float cy = 0.40f * ClientSize.Height;
+            float cy = 0.355f * ClientSize.Height;
             float baseRx = Math.Min(176f, Math.Max(124f, _stageRect.Width * 0.28f));
             float baseRy = baseRx * 0.68f;
             float phase = _audioMeter.Phase;
@@ -7130,7 +7250,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.5.3)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.5.4)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -7199,7 +7319,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.5.3";
+            const string currentVersion = "1.5.4";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
@@ -7316,6 +7436,7 @@ namespace FrostEyePlayer
                 if (_auraBmp != null) { _auraBmp.Dispose(); _auraBmp = null; }
             if (_panelCacheBmp != null) { _panelCacheBmp.Dispose(); _panelCacheBmp = null; }
             if (_solarCacheBmp != null) { _solarCacheBmp.Dispose(); _solarCacheBmp = null; }
+            if (_forestRawBmp != null) { _forestRawBmp.Dispose(); _forestRawBmp = null; }
                 if (_auraImgAttr != null) { _auraImgAttr.Dispose(); _auraImgAttr = null; }
                 if (_trackContextMenu != null) { _trackContextMenu.Dispose(); }
                 if (_devicePickerMenu != null) { _devicePickerMenu.Dispose(); }

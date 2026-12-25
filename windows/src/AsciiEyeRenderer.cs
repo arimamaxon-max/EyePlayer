@@ -73,6 +73,25 @@ namespace FrostEyePlayer
 
         private float _glitchBurstTime = -10.0f;
         private float _glitchGain = 1.0f;
+        private int[] _backdropPixels;
+        private int _backdropW;
+        private int _backdropH;
+
+        public void SetBackdrop(int width, int height, int[] pixels)
+        {
+            if (pixels != null && pixels.Length == width * height)
+            {
+                _backdropPixels = pixels;
+                _backdropW = width;
+                _backdropH = height;
+            }
+            else
+            {
+                _backdropPixels = null;
+                _backdropW = 0;
+                _backdropH = 0;
+            }
+        }
 
         public AsciiEyeRenderer()
         {
@@ -143,9 +162,16 @@ namespace FrostEyePlayer
                 : (themeMode == ThemeCrimson ? unchecked((int)0xFF060305) : unchecked((int)0xFF04060A));
 
             int totalPixels = _bufWidth * _bufHeight;
-            for (int i = 0; i < totalPixels; i++)
+            if (_backdropPixels != null && _backdropW == _bufWidth && _backdropH == _bufHeight)
             {
-                _pixelBuffer[i] = bgArgb;
+                Buffer.BlockCopy(_backdropPixels, 0, _pixelBuffer, 0, totalPixels * 4);
+            }
+            else
+            {
+                for (int i = 0; i < totalPixels; i++)
+                {
+                    _pixelBuffer[i] = bgArgb;
+                }
             }
 
             RenderEyeGrid(themeMode, isPlaying, centerXNorm, centerYNorm, audioEnergy);

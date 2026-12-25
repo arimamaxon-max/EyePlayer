@@ -1089,21 +1089,26 @@ private fun CosmicCornerBackdrop(
             )
         }
 
-        // 3. Calm sunlit bokeh dust motes drifting lazily upward
-        for (i in 0 until 20) {
+        // 3. Live 3-layer seamless falling winter snowfall + upper starry sky twinkle
+        for (i in 0 until 44) {
             val seed = i * 1.6180339f
+            val layer = i % 3
+            val fallSpeed = if (layer == 0) 0.045f else if (layer == 1) 0.090f else 0.140f
             val xb = (seed * 347.3f) % 1f
             val yb = (seed * 619.7f) % 1f
-            val x = (xb + kotlin.math.sin(clock * 0.32f + seed * 5f) * 0.018f) * w
-            val y = (((yb - clock * (0.010f + (i % 4) * 0.005f)) % 1f + 1f) % 1f) * h
-            val twinkle = 0.5f + 0.5f * kotlin.math.sin(clock * (0.9f + (i % 4) * 0.30f) + seed * 7f)
-            val a = 0.05f + twinkle * (if (isPlaying) 0.22f else 0.14f)
-            val col = if (i % 3 == 0) sunCore else if (i % 2 == 0) Color.White else sunRim
-            val r = (if (i % 5 == 0) 1.8f else (0.75f + (i % 3) * 0.35f)).dp.toPx()
-            if (i % 5 == 0) {
-                drawCircle(color = col.copy(alpha = a * 0.30f), radius = r * 2.5f, center = Offset(x, y))
+            val yFrac = (yb + clock * fallSpeed) % 1f
+            val sway = kotlin.math.sin(clock * (0.75f + layer * 0.35f) + seed * 9f) * (if (layer == 2) 18f else 10f).dp.toPx()
+            val wind = (clock * (if (layer == 0) 8f else if (layer == 1) 18f else 28f)).dp.toPx()
+            val x = (((xb * (w + 40.dp.toPx()) + wind + sway) % (w + 40.dp.toPx())) + (w + 40.dp.toPx())) % (w + 40.dp.toPx()) - 20.dp.toPx()
+            val y = yFrac * h
+            val edgeFade = kotlin.math.min(1f, kotlin.math.min(yFrac * 7f, (1f - yFrac) * 7f))
+            val a = (if (layer == 0) 0.24f else if (layer == 1) 0.50f else 0.42f) * edgeFade
+            if (a < 0.02f) continue
+            val r = (if (layer == 0) 0.85f else if (layer == 1) 1.45f else 2.25f).dp.toPx()
+            if (layer == 2) {
+                drawCircle(color = Color(0xFFE2EEFF).copy(alpha = a * 0.34f), radius = r * 2.1f, center = Offset(x, y))
             }
-            drawCircle(color = col.copy(alpha = a), radius = r, center = Offset(x, y))
+            drawCircle(color = Color(0xFFF0F6FF).copy(alpha = a), radius = r, center = Offset(x, y))
         }
 
         // 4. Two rare, subtle horizon glints
@@ -1202,6 +1207,26 @@ private fun EyeOnlyFullscreenStage(
                 canvas.restore()
             }
         }
+        Image(
+            painter = painterResource(id = R.drawable.night_forest),
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            alpha = 0.72f,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0x6604060A),
+                            palette.accent.copy(alpha = if (palette.name == "frost") 0.06f else 0.14f),
+                            Color(0x9904060A)
+                        )
+                    )
+                )
+        )
         CosmicCornerBackdrop(palette = palette, isPlaying = state.isPlaying, modifier = Modifier.fillMaxSize())
         AsciiEyeCanvas(
             isPlaying = state.isPlaying,
@@ -1210,7 +1235,7 @@ private fun EyeOnlyFullscreenStage(
             visualizerEnabled = state.settings.eyeVisualizer,
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { scaleX = 1.12f; scaleY = 1.12f }
+                .graphicsLayer { scaleX = 1.06f; scaleY = 1.06f; translationY = -size.height * 0.09f }
                 .then(filter)
         )
         // Subtle translucent exit chip in top-right corner
@@ -1280,7 +1305,27 @@ private fun PlayerEyeStage(
         )
         Box(Modifier.weight(1f).fillMaxWidth().background(Brush.radialGradient(
             listOf(palette.accent.copy(alpha = if (state.isPlaying) auraAlpha else 0.14f), Color.Transparent)))) {
-            // Full cosmic backdrop: corner nebula glows, shooting stars, 4-point sparkles & periodic Gargantua black holes!
+            // Photorealistic starry snowy forest backdrop with live looping snowfall!
+            Image(
+                painter = painterResource(id = R.drawable.night_forest),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                alpha = 0.78f,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0x5504060A),
+                                palette.accent.copy(alpha = if (palette.name == "frost") 0.05f else 0.12f),
+                                Color(0xAA04060A)
+                            )
+                        )
+                    )
+            )
             CosmicCornerBackdrop(palette = palette, isPlaying = state.isPlaying, modifier = Modifier.fillMaxSize())
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -43,6 +43,10 @@ if (Test-Path $HandLeftPath) {
 if (Test-Path $HandRightPath) {
     $ArgsList += "/resource:$HandRightPath,FrostEyePlayer.hand_right.png"
 }
+$NightForestPath = Join-Path $Root "src\night_forest.jpg"
+if (Test-Path $NightForestPath) {
+    $ArgsList += "/resource:$NightForestPath,FrostEyePlayer.night_forest.jpg"
+}
 
 $WinRtRefs = @(
     "C:\Windows\System32\WinMetadata\Windows.Media.winmd",
