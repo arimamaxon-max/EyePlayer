@@ -63,10 +63,9 @@ namespace FrostEyePlayer
 
         private const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
         private const string ClientVersion = "2.20261206.00.00";
-        private const string AndroidVrUa = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+        private const string AndroidVrUa = "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
         private const string IosUa = "com.google.ios.youtube/20.11.6 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
         private const string VisionOsUa = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
-        private const string TvEmbeddedUa = "Mozilla/5.0 (PlayStation; PlayStation 4/12.00) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15";
 
         private readonly string _baseDir;
         private readonly YouTubeAuth _auth;
@@ -669,9 +668,9 @@ namespace FrostEyePlayer
             }
         }
 
-        private async Task<string> EnsureVisitorDataAsync(CancellationToken ct)
+        private async Task<string> EnsureVisitorDataAsync(CancellationToken ct, bool forceRefresh = false)
         {
-            if (!string.IsNullOrEmpty(_visitorData) && DateTime.UtcNow < _visitorExpiresUtc)
+            if (!forceRefresh && !string.IsNullOrEmpty(_visitorData) && DateTime.UtcNow < _visitorExpiresUtc)
             {
                 return _visitorData;
             }
@@ -679,7 +678,7 @@ namespace FrostEyePlayer
             await _visitorLock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                if (!string.IsNullOrEmpty(_visitorData) && DateTime.UtcNow < _visitorExpiresUtc)
+                if (!forceRefresh && !string.IsNullOrEmpty(_visitorData) && DateTime.UtcNow < _visitorExpiresUtc)
                 {
                     return _visitorData;
                 }
@@ -742,9 +741,10 @@ namespace FrostEyePlayer
             }
 
             Stopwatch totalSw = Stopwatch.StartNew();
-            const int totalBudgetMs = 8000;
+            const int totalBudgetMs = 9500;
             const string playerEndpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
 
+            // 1. VISIONOS 0.1 (fastest & works on bot-checked tracks with valid visitorData)
             ResolvedStream s = await TryInnertubeClientAsync(
                 "VISIONOS",
                 playerEndpoint,
@@ -753,14 +753,33 @@ namespace FrostEyePlayer
                 "101", VisionOsUa, false, totalSw, totalBudgetMs, ct, log).ConfigureAwait(false);
             if (s != null) return s;
 
+            // Retry VISIONOS once with a freshly minted visitorData (recovers from HTTP 400 / stale token / TCP reset)
+            string freshVd = string.Empty;
+            try
+            {
+                using (CancellationTokenSource vCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    vCts.CancelAfter(2500);
+                    freshVd = await EnsureVisitorDataAsync(vCts.Token, true).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+            if (!string.IsNullOrEmpty(freshVd))
+            {
+                vd = freshVd;
+            }
             s = await TryInnertubeClientAsync(
-                "ANDROID_VR",
+                "VISIONOS_RETRY",
                 playerEndpoint,
                 videoId, vd,
-                "ANDROID_VR", "1.65.10", "Oculus", "Quest 3", "Android", "12L", 32,
-                "28", AndroidVrUa, false, totalSw, totalBudgetMs, ct, log).ConfigureAwait(false);
+                "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0,
+                "101", VisionOsUa, false, totalSw, totalBudgetMs, ct, log).ConfigureAwait(false);
             if (s != null) return s;
 
+            // 2. IOS 20.11.6 (fast on non-bot-checked tracks; probed for 403)
             s = await TryInnertubeClientAsync(
                 "IOS",
                 playerEndpoint,
@@ -769,12 +788,13 @@ namespace FrostEyePlayer
                 "5", IosUa, false, totalSw, totalBudgetMs, ct, log).ConfigureAwait(false);
             if (s != null) return s;
 
+            // 3. ANDROID_VR 1.56.21 (1.65.10 returns poison-pill 403 URLs on all tracks)
             s = await TryInnertubeClientAsync(
-                "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+                "ANDROID_VR",
                 playerEndpoint,
                 videoId, vd,
-                "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", string.Empty, string.Empty, string.Empty, string.Empty, 0,
-                "85", TvEmbeddedUa, true, totalSw, totalBudgetMs, ct, log).ConfigureAwait(false);
+                "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12L", 32,
+                "28", AndroidVrUa, false, totalSw, totalBudgetMs, ct, log).ConfigureAwait(false);
             return s;
         }
 
@@ -845,6 +865,7 @@ namespace FrostEyePlayer
                     using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Post, endpointUrl))
                     {
                         req.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
+                        req.Headers.Remove("User-Agent");
                         req.Headers.TryAddWithoutValidation("User-Agent", clientUa);
                         req.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", headerClientId);
                         req.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", clientVersion);
@@ -927,6 +948,14 @@ namespace FrostEyePlayer
                             if (string.IsNullOrEmpty(bestUrl))
                             {
                                 if (log != null) log.Add(tag + ":no-direct-audio");
+                                return null;
+                            }
+
+                            // Verify stream URL is actually playable (catches poison-pill 403/410 URLs before mpv opens them)
+                            int probeStatus = await ProbeStreamUrlAsync(bestUrl, clientUa, ct).ConfigureAwait(false);
+                            if (probeStatus == 401 || probeStatus == 403 || probeStatus == 404 || probeStatus == 410 || probeStatus == 429)
+                            {
+                                if (log != null) log.Add(string.Format("{0}:stream-HTTP-{1}", tag, probeStatus));
                                 return null;
                             }
 
@@ -1054,13 +1083,45 @@ namespace FrostEyePlayer
             }
         }
 
+        private async Task<int> ProbeStreamUrlAsync(string url, string userAgent, CancellationToken ct)
+        {
+            if (string.IsNullOrEmpty(url)) return 0;
+            try
+            {
+                using (CancellationTokenSource probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    probeCts.CancelAfter(2500);
+                    using (HttpRequestMessage probeReq = new HttpRequestMessage(HttpMethod.Get, url))
+                    {
+                        probeReq.Headers.Remove("User-Agent");
+                        probeReq.Headers.TryAddWithoutValidation("User-Agent", string.IsNullOrEmpty(userAgent) ? UserAgent : userAgent);
+                        probeReq.Headers.TryAddWithoutValidation("Range", "bytes=0-0");
+                        HttpClient client = GetHttpClient();
+                        using (HttpResponseMessage resp = await client.SendAsync(probeReq, HttpCompletionOption.ResponseHeadersRead, probeCts.Token).ConfigureAwait(false))
+                        {
+                            return (int)resp.StatusCode;
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                if (ct.IsCancellationRequested) throw;
+                return 0;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
         public async Task<string> ResolveAudioUrlAsync(string videoId, CancellationToken ct, bool retryPlayback = false)
         {
             ResolvedStream stream = await ResolveStreamAsync(videoId, ct, retryPlayback).ConfigureAwait(false);
             return stream != null ? stream.Url : string.Empty;
         }
 
-        public async Task<ResolvedStream> ResolveStreamAsync(string videoId, CancellationToken ct, bool forceRefresh = false)
+        public async Task<ResolvedStream> ResolveStreamAsync(string videoId, CancellationToken ct, bool forceRefresh = false, bool preferYtDlp = false)
         {
             if (string.IsNullOrWhiteSpace(videoId)) return null;
             string id = videoId.Trim();
@@ -1107,70 +1168,36 @@ namespace FrostEyePlayer
 
             List<string> log = new List<string>();
             ResolvedStream resolved = null;
-
-            // 1. Fast guest InnerTube chain (ANDROID_VR -> IOS -> TVHTML5_SIMPLY_EMBEDDED_PLAYER)
-            try
-            {
-                resolved = await ResolveInnertubeAsync(id, ct, log).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                if (ct.IsCancellationRequested) throw;
-            }
-            catch (Exception ex)
-            {
-                log.Add("InnerTube:" + ex.GetType().Name);
-            }
-            ct.ThrowIfCancellationRequested();
-
-            // 2. Fallback to yt-dlp if InnerTube did not yield a direct audio URL
             ProcessOutput lastYtOut = null;
+
+            // When retrying after an mpv playback error, try yt-dlp guest FIRST so we don't repeat a bad InnerTube stream
+            if (preferYtDlp)
+            {
+                resolved = await ResolveViaYtDlpAsync(id, ct, log, delegate(ProcessOutput po) { lastYtOut = po; }).ConfigureAwait(false);
+            }
+
+            // 1. Fast guest InnerTube chain (VISIONOS 0.1 -> VISIONOS retry -> IOS 20.11.6 -> ANDROID_VR 1.56.21)
             if (resolved == null || string.IsNullOrEmpty(resolved.Url))
             {
-                string ytdlp = YtDlpPath;
-                if (!File.Exists(ytdlp))
+                try
                 {
-                    LastAttempts = string.Join(" | ", log.ToArray());
-                    WritePlaybackErrorLog(id, "yt-dlp-missing", LastAttempts, "Не найден bin\\yt-dlp.exe", null);
-                    throw new FileNotFoundException("Не найден bin\\yt-dlp.exe", ytdlp);
+                    resolved = await ResolveInnertubeAsync(id, ct, log).ConfigureAwait(false);
                 }
-
-                // Attempt A: guest mode (no cookies)
-                ProcessOutput outGuest = await RunYtDlpGetUrlAsync(ytdlp, id, false, ct).ConfigureAwait(false);
+                catch (OperationCanceledException)
+                {
+                    if (ct.IsCancellationRequested) throw;
+                }
+                catch (Exception ex)
+                {
+                    log.Add("InnerTube:" + ex.GetType().Name);
+                }
                 ct.ThrowIfCancellationRequested();
-                lastYtOut = outGuest;
-                resolved = ParseYtDlpPrintOutput(outGuest, "yt-dlp:guest");
+            }
 
-                if (resolved != null)
-                {
-                    log.Add("yt-dlp:guest:OK");
-                }
-                else
-                {
-                    string errGuest = (outGuest.StdErr ?? string.Empty).Trim();
-                    log.Add("yt-dlp:guest:exit=" + outGuest.ExitCode.ToString(CultureInfo.InvariantCulture));
-
-                    bool isNetErr = IsNetworkOrTimeoutError(errGuest);
-                    bool needsAuth = !isNetErr && IsAuthOrRestrictionError(errGuest);
-                    bool hasCookies = _auth != null && _auth.HasAnyCookies && File.Exists(_auth.CookiesFilePath);
-
-                    // Attempt B: with cookies ONLY when guest failed specifically due to auth/bot/age/private
-                    if (needsAuth && hasCookies)
-                    {
-                        ProcessOutput outAuth = await RunYtDlpGetUrlAsync(ytdlp, id, true, ct).ConfigureAwait(false);
-                        ct.ThrowIfCancellationRequested();
-                        lastYtOut = outAuth;
-                        resolved = ParseYtDlpPrintOutput(outAuth, "yt-dlp:cookies");
-                        if (resolved != null)
-                        {
-                            log.Add("yt-dlp:cookies:OK");
-                        }
-                        else
-                        {
-                            log.Add("yt-dlp:cookies:exit=" + outAuth.ExitCode.ToString(CultureInfo.InvariantCulture));
-                        }
-                    }
-                }
+            // 2. Fallback to yt-dlp if InnerTube did not yield a playable direct audio URL
+            if (!preferYtDlp && (resolved == null || string.IsNullOrEmpty(resolved.Url)))
+            {
+                resolved = await ResolveViaYtDlpAsync(id, ct, log, delegate(ProcessOutput po) { lastYtOut = po; }).ConfigureAwait(false);
             }
 
             LastAttempts = string.Join(" | ", log.ToArray());
@@ -1289,12 +1316,56 @@ namespace FrostEyePlayer
             return "yt-dlp не вернул аудиопоток";
         }
 
+        private async Task<ResolvedStream> ResolveViaYtDlpAsync(string id, CancellationToken ct, List<string> log, Action<ProcessOutput> setLastOut)
+        {
+            string ytdlp = YtDlpPath;
+            if (!File.Exists(ytdlp))
+            {
+                if (log != null) log.Add("yt-dlp:missing");
+                return null;
+            }
+
+            // Attempt A: guest mode (no cookies; uses yt-dlp's working default client chain incl. visionos)
+            ProcessOutput outGuest = await RunYtDlpGetUrlAsync(ytdlp, id, false, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (setLastOut != null) setLastOut(outGuest);
+            ResolvedStream resolved = ParseYtDlpPrintOutput(outGuest, "yt-dlp:guest");
+
+            if (resolved != null)
+            {
+                if (log != null) log.Add("yt-dlp:guest:OK");
+                return resolved;
+            }
+
+            string errGuest = (outGuest.StdErr ?? string.Empty).Trim();
+            if (log != null) log.Add("yt-dlp:guest:exit=" + outGuest.ExitCode.ToString(CultureInfo.InvariantCulture));
+
+            bool isNetErr = IsNetworkOrTimeoutError(errGuest);
+            bool needsAuth = !isNetErr && IsAuthOrRestrictionError(errGuest);
+            bool hasCookies = _auth != null && _auth.HasAnyCookies && File.Exists(_auth.CookiesFilePath);
+
+            // Attempt B: with cookies ONLY when guest failed specifically due to auth/bot/age/private
+            if (needsAuth && hasCookies)
+            {
+                ProcessOutput outAuth = await RunYtDlpGetUrlAsync(ytdlp, id, true, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (setLastOut != null) setLastOut(outAuth);
+                resolved = ParseYtDlpPrintOutput(outAuth, "yt-dlp:cookies");
+                if (resolved != null)
+                {
+                    if (log != null) log.Add("yt-dlp:cookies:OK");
+                    return resolved;
+                }
+                if (log != null) log.Add("yt-dlp:cookies:exit=" + outAuth.ExitCode.ToString(CultureInfo.InvariantCulture));
+            }
+            return null;
+        }
+
         private Task<ProcessOutput> RunYtDlpGetUrlAsync(string ytdlp, string videoId, bool useCookies, CancellationToken ct)
         {
             StringBuilder args = new StringBuilder();
             args.Append("-f \"bestaudio/best\" ");
             args.Append("--no-playlist --no-warnings --force-ipv4 --socket-timeout 8 --retries 1 --extractor-retries 1 ");
-            args.Append("--extractor-args \"youtube:player_client=android_vr,ios,web\" ");
             args.Append("--print \"%(url)s\" --print \"%(http_headers.User-Agent)s\" ");
             if (useCookies && _auth != null && _auth.HasAnyCookies && File.Exists(_auth.CookiesFilePath))
             {

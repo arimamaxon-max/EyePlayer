@@ -7148,7 +7148,7 @@ namespace FrostEyePlayer
                     using (var budget = CancellationTokenSource.CreateLinkedTokenSource(ct))
                     {
                         budget.CancelAfter(40000);
-                        var load = _yt.ResolveStreamAsync(stream.VideoId, budget.Token, retry);
+                        var load = _yt.ResolveStreamAsync(stream.VideoId, budget.Token, retry, retry);
                         if (await Task.WhenAny(load, Task.Delay(41000, ct)) != load)
                         {
                             ct.ThrowIfCancellationRequested();
