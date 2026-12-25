@@ -21,7 +21,7 @@ class ChunkedRangeDataSource(
         private val chunkSize: Long = 512L * 1024L
     ) : DataSource.Factory {
         @Volatile
-        private var chunkingEnabled: Boolean = false
+        private var chunkingEnabled: Boolean = true
 
         fun setChunkingEnabled(enabled: Boolean) {
             chunkingEnabled = enabled
@@ -52,8 +52,9 @@ class ChunkedRangeDataSource(
             !uriStr.contains(".m3u8", ignoreCase = true) &&
             !uriStr.contains("/manifest/", ignoreCase = true)
 
-        // VISIONOS 0.1 supports direct open-ended HTTP 206 streaming (zero extra round-trips!).
-        // Only slice into 512 KB chunks for IOS / ANDROID_VR fallback streams that 403 on >~1 MB Ranges.
+        // Always slice YouTube videoplayback into 512 KB bounded Range chunks!
+        // Open-ended / NO-Range requests get throttled to ~30 KB/s (15-17s stall -> SC skip!).
+        // With OkHttp's warm HTTP/2+TLS pool, 512 KB chunks hit ~1.6-1.9 MB/s with zero handshake penalty.
         if (!chunkingEnabledProvider() || !isYtPlayback || (dataSpec.length != C.LENGTH_UNSET.toLong() && dataSpec.length <= chunkSize)) {
             chunkedMode = false
             baseSpec = dataSpec

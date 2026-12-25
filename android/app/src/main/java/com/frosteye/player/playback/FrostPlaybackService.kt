@@ -151,7 +151,7 @@ class FrostPlaybackService : MediaSessionService() {
     }
 
     fun updateStreamUserAgent(userAgent: String) {
-        updateStreamOptions(userAgent, false)
+        updateStreamOptions(userAgent, true)
     }
 
     fun updateStreamOptions(userAgent: String, useChunkedRange: Boolean) {

@@ -427,25 +427,26 @@ class YouTubeService(private val auth: YouTubeAuth) {
             )
         }
 
-        // Verified live 2026-12-25:
-        // VISIONOS 0.1 direct accepts open-ended bytes=0- HTTP 206 (no 512KB chunk overhead!) & works on bot-checked tracks.
-        // Probe bytes=0-0 catches 403/410 poison-pill URLs BEFORE ExoPlayer touches them AND warms the shared OkHttp socket!
+        // CRITICAL (verified live 2026-12-25 on nbc0-oDLCy8):
+        // YouTube throttles open-ended / NO-Range requests to ~30 KB/s (15-17s for 512KB -> stalls & skips to SC!),
+        // while 512 KB bounded Range chunks hit 1,620-1,869 KB/s (274ms = 62x FASTER!).
+        // With OkHttpStreamDataSource's shared warm HTTP/2+TLS pool, 512KB chunks have ZERO handshake overhead!
         var resolved =
-            attempt("www:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "en", "US", false, useChunkedRange = false)
+            attempt("www:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "en", "US", false, useChunkedRange = true)
 
         if (resolved == null) {
             // Refresh visitorData once and retry VISIONOS immediately (recovers HTTP 400 / stale token / TCP reset)
             val freshVd = ensureVisitorData(forceRefresh = true)
             if (freshVd.isNotEmpty()) vd = freshVd
-            resolved = attempt("www:VIS_RETRY", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "en", "US", false, useChunkedRange = false)
+            resolved = attempt("www:VIS_RETRY", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "en", "US", false, useChunkedRange = true)
+                ?: attempt("www:VIS_RU", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", false, useChunkedRange = true)
                 ?: attempt("www:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "en", "US", false, useChunkedRange = true)
                 ?: attempt("www:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "en", "US", false, useChunkedRange = true)
-                ?: attempt("www:VIS_RU", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", false, useChunkedRange = false)
                 ?: attempt("www:AND", WWW_PLAYER_URL, "ANDROID", "20.10.38", "", "", "Android", "11", 30, "3", ANDROID_UA, true, "en", "US", false, useChunkedRange = true)
         }
 
         if (resolved == null && auth.isAuthenticated) {
-            resolved = attempt("auth:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", true, useChunkedRange = false)
+            resolved = attempt("auth:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", true, useChunkedRange = true)
                 ?: attempt("auth:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "ru", "RU", true, useChunkedRange = true)
                 ?: attempt("auth:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "ru", "RU", true, useChunkedRange = true)
         }
@@ -656,8 +657,10 @@ class YouTubeService(private val auth: YouTubeAuth) {
                 }
 
                 if (!candidate.isHls) {
-                    // 1-byte Range probe: catches poison-pill 403/410 URLs AND warms the shared OkHttp TLS socket!
-                    val probeCode = probeStreamUrl(candidate.url, candidate.userAgent)
+                    // For IOS/ANDROID_VR fallback, probe at byte 1MB+ (catches mid-track 403s that pass byte 0-0!).
+                    // For VISIONOS, probe byte 0-0 (warms the shared OkHttp TLS/HTTP2 socket & catches dead links).
+                    val isVision = tag.contains("VIS")
+                    val probeCode = probeStreamUrl(candidate.url, candidate.userAgent, if (isVision) "bytes=0-0" else "bytes=1048576-1048576")
                     if (probeCode == 401 || probeCode == 403 || probeCode == 404 || probeCode == 410 || probeCode == 429) {
                         attemptsLog.add("$tag:stream-$probeCode")
                         return null
@@ -672,13 +675,13 @@ class YouTubeService(private val auth: YouTubeAuth) {
         }
     }
 
-    private fun probeStreamUrl(url: String, userAgent: String): Int {
+    private fun probeStreamUrl(url: String, userAgent: String, rangeHeader: String = "bytes=0-0"): Int {
         return try {
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
                 .header("Accept-Encoding", "identity")
-                .header("Range", "bytes=0-0")
+                .header("Range", rangeHeader)
                 .build()
             probeClient.newCall(req).execute().use { r ->
                 // Drain tiny 1-byte body so OkHttp returns the warm connection to the pool for ExoPlayer!

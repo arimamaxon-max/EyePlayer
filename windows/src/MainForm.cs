@@ -338,6 +338,8 @@ namespace FrostEyePlayer
         private Bitmap _handLeftBmp = null;
         private Bitmap _handRightBmp = null;
         private float _ambientTime = 0f;
+        private float _snowDriftX = 0f;
+        private float _orbitAngle = 0f;
         private DateTime _lastYtFavSyncUtc = DateTime.MinValue;
         private bool _ytFavSyncRunning = false;
         private bool _lyricsOpen = false;
@@ -1444,6 +1446,13 @@ namespace FrostEyePlayer
             }
 
             _ambientTime += dt;
+            // Integrate wind drift & orbital angle monotonically (NEVER multiply total elapsed time t by sin(t) or BassPulse!)
+            float windSpeed = 16f + 6f * (float)Math.Sin(_ambientTime * 0.22f);
+            _snowDriftX += dt * windSpeed;
+            if (_snowDriftX > 100000f) _snowDriftX -= 100000f;
+            float orbitSpeed = (_isPlaying && !_isPaused) ? (0.36f + _audioMeter.Level * 0.35f) : 0.14f;
+            _orbitAngle += dt * orbitSpeed;
+            if (_orbitAngle > 628.3185f) _orbitAngle -= 628.3185f;
             if (_startupFade < 1.0f)
             {
                 float t = Clamp01(_startupElapsed / 0.20f);
@@ -2212,7 +2221,8 @@ namespace FrostEyePlayer
             if (_bokehSprites == null)
             {
                 _bokehSprites = new Bitmap[3];
-                int[] bSizes = new int[] { 4, 8, 16 };
+                int[] bSizes = new int[] { 8, 14, 24 };
+                float[] bAlpha = new float[] { 0.56f, 0.44f, 0.32f };
                 for (int s = 0; s < 3; s++)
                 {
                     int sz = bSizes[s];
@@ -2225,14 +2235,14 @@ namespace FrostEyePlayer
                         {
                             float dx = (x + 0.5f - c) * inv;
                             float dy = (y + 0.5f - c) * inv;
-                            float d = (float)Math.Sqrt(dx * dx + dy * dy);
-                            if (d >= 1f) continue;
-                            float a = s == 0 ? (float)Math.Pow(1f - d, 1.45)
-                                    : s == 1 ? (float)Math.Pow(1f - d, 1.9)
-                                    : (float)Math.Exp(-d * d * 4.0) * (1f - d * d);
+                            float d2 = dx * dx + dy * dy;
+                            if (d2 >= 1f) continue;
+                            // Silky soft out-of-focus Gaussian bokeh falloff (no sharp hard dots!)
+                            float edge = 1f - d2;
+                            float a = (float)Math.Exp(-d2 * 4.4) * edge * edge * bAlpha[s];
                             int ia = Math.Max(0, Math.Min(255, (int)(a * 255f)));
-                            int ir = Math.Min(ia, (int)(ia * 0.92f));
-                            int ig = Math.Min(ia, (int)(ia * 0.96f));
+                            int ir = Math.Min(ia, (int)(ia * 0.90f));
+                            int ig = Math.Min(ia, (int)(ia * 0.95f));
                             px[y * sz + x] = (ia << 24) | (ir << 16) | (ig << 8) | ia;
                         }
                     }
@@ -2299,27 +2309,21 @@ namespace FrostEyePlayer
                     g.FillEllipse(coreB, sx - sr, sy - sr, sr * 2f, sr * 2f);
                 }
 
-                float driftBase = t * (26f * windGust);
-                for (int i = 0; i < 36; i++)
+                // Smooth monotonic horizontal wind drift — zero direction flipping or bass-jump jitter!
+                for (int i = 0; i < 32; i++)
                 {
                     float seed = i * 1.6180339f;
-                    int layer = (i < 16) ? 0 : (i < 30 ? 1 : 2); // subtle accent flakes complementing real YouTube storm video!
-                    float fallSpeed = layer == 0 ? 0.044f : (layer == 1 ? 0.088f : 0.148f);
+                    int layer = (i < 14) ? 0 : (i < 26 ? 1 : 2);
+                    float fallSpeed = layer == 0 ? 0.036f : (layer == 1 ? 0.068f : 0.112f);
                     float yBase = (seed * 619.7f) % 1f;
                     float xBase = (seed * 347.3f) % 1f;
                     float yFrac = (yBase + t * fallSpeed) % 1f;
-                    float sway = (float)Math.Sin(t * (0.75f + layer * 0.35f) + seed * 9.0f) * (layer == 2 ? 28f : 14f);
+                    float sway = (float)Math.Sin(t * (0.45f + layer * 0.18f) + seed * 9.0f) * (layer == 2 ? 12f : 6f);
                     float wrapW = stW + 80f;
-                    float px = stX + (((xBase * wrapW + driftBase * (0.40f + layer * 0.55f) + sway) % wrapW) + wrapW) % wrapW - 40f;
-                    float py = yFrac * (h + 36f) - 18f;
-                    int sz = layer == 0 ? 4 : (layer == 1 ? 8 : 16);
+                    float px = stX + (((xBase * wrapW + _snowDriftX * (0.45f + layer * 0.45f) + sway) % wrapW) + wrapW) % wrapW - 40f;
+                    float py = yFrac * (h + 44f) - 22f;
+                    int sz = layer == 0 ? 8 : (layer == 1 ? 14 : 24);
                     g.DrawImageUnscaled(_bokehSprites[layer], (int)(px - sz * 0.5f), (int)(py - sz * 0.5f));
-                    if (layer == 2 && i % 2 == 0)
-                    {
-                        float tail = 6.5f * windGust;
-                        windPen.Color = Color.FromArgb(46, 226, 240, 255);
-                        g.DrawLine(windPen, px, py, px - tail, py - tail * 0.52f);
-                    }
                 }
             }
 
@@ -2769,7 +2773,7 @@ namespace FrostEyePlayer
 
             // Ultra-clean minimal orbital ring: soft rotating accent arc pair + gentle bass wave!
             // Zero cluttered dashed rings, zero ticks, zero text readout.
-            float rotBase = _ambientTime * (active ? (0.36f + _audioMeter.Level * 0.48f) : 0.14f);
+            float rotBase = _orbitAngle;
             float orbitR = baseRx * 0.90f + (active ? _audioMeter.BassPulse * 9f : 0f);
             int arcA = (int)((active ? Math.Min(110, 44 + (int)(_audioMeter.Level * 58f)) : 30) * _swEyeVisAmt);
             if (arcA > 3)
