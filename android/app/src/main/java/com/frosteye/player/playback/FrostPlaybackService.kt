@@ -9,7 +9,6 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -23,7 +22,8 @@ import com.frosteye.player.data.YouTubeService
 class FrostPlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
-    private var httpDataSourceFactory: DefaultHttpDataSource.Factory? = null
+    private var okHttpDataSourceFactory: OkHttpStreamDataSource.Factory? = null
+    private var chunkedDataSourceFactory: ChunkedRangeDataSource.Factory? = null
     private val fxController = AudioFxController()
 
     override fun onCreate() {
@@ -34,23 +34,24 @@ class FrostPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(YouTubeService.DEFAULT_STREAM_UA)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(8_000)
-            .setReadTimeoutMs(15_000)
-            .setDefaultRequestProperties(mapOf("Connection" to "keep-alive"))
-        httpDataSourceFactory = httpFactory
+        // Share YouTubeService's warm OkHttp ConnectionPool so ExoPlayer skips DNS/TCP/TLS handshakes!
+        val httpFactory = OkHttpStreamDataSource.Factory(
+            client = YouTubeService.sharedStreamClient,
+            initialUserAgent = YouTubeService.DEFAULT_STREAM_UA,
+            defaultRequestProperties = mapOf("Connection" to "keep-alive")
+        )
+        okHttpDataSourceFactory = httpFactory
 
         val chunkedHttpFactory = ChunkedRangeDataSource.Factory(httpFactory)
+        chunkedDataSourceFactory = chunkedHttpFactory
         val dataSourceFactory = DefaultDataSource.Factory(this, chunkedHttpFactory)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 45_000, // minBufferMs (deep 45s runway — zero micro-stalls on mobile!)
                 180_000, // maxBufferMs (buffer up to 3 min ahead without downloading whole 30-min tracks)
-                1_200,  // bufferForPlaybackMs (instant snappy start!)
-                3_500   // bufferForPlaybackAfterRebufferMs (quick recovery without stutter loops)
+                550,    // bufferForPlaybackMs (near-instant start!)
+                2_500   // bufferForPlaybackAfterRebufferMs (snappy recovery without stutter loops)
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -150,11 +151,16 @@ class FrostPlaybackService : MediaSessionService() {
     }
 
     fun updateStreamUserAgent(userAgent: String) {
-        if (userAgent.isNotBlank()) {
-            try {
-                httpDataSourceFactory?.setUserAgent(userAgent)
-            } catch (_: Exception) {
+        updateStreamOptions(userAgent, false)
+    }
+
+    fun updateStreamOptions(userAgent: String, useChunkedRange: Boolean) {
+        try {
+            if (userAgent.isNotBlank()) {
+                okHttpDataSourceFactory?.setUserAgent(userAgent)
             }
+            chunkedDataSourceFactory?.setChunkingEnabled(useChunkedRange)
+        } catch (_: Exception) {
         }
     }
 

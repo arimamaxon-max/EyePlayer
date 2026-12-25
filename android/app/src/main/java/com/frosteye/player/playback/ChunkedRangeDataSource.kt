@@ -12,15 +12,23 @@ import androidx.media3.datasource.TransferListener
 @OptIn(UnstableApi::class)
 class ChunkedRangeDataSource(
     private val upstream: HttpDataSource,
-    private val chunkSize: Long = 512L * 1024L
+    private val chunkSize: Long = 512L * 1024L,
+    private val chunkingEnabledProvider: () -> Boolean = { true }
 ) : DataSource {
 
     class Factory(
         private val upstreamFactory: HttpDataSource.Factory,
         private val chunkSize: Long = 512L * 1024L
     ) : DataSource.Factory {
+        @Volatile
+        private var chunkingEnabled: Boolean = false
+
+        fun setChunkingEnabled(enabled: Boolean) {
+            chunkingEnabled = enabled
+        }
+
         override fun createDataSource(): DataSource {
-            return ChunkedRangeDataSource(upstreamFactory.createDataSource(), chunkSize)
+            return ChunkedRangeDataSource(upstreamFactory.createDataSource(), chunkSize) { chunkingEnabled }
         }
     }
 
@@ -44,9 +52,9 @@ class ChunkedRangeDataSource(
             !uriStr.contains(".m3u8", ignoreCase = true) &&
             !uriStr.contains("/manifest/", ignoreCase = true)
 
-        // YouTube returns 403 for >~1MB Range requests or open-ended requests on IOS/ANDROID_VR:
-        // always slice into 512 KB chunks even if ExoPlayer requests a larger finite range!
-        if (!isYtPlayback || (dataSpec.length != C.LENGTH_UNSET.toLong() && dataSpec.length <= chunkSize)) {
+        // VISIONOS 0.1 supports direct open-ended HTTP 206 streaming (zero extra round-trips!).
+        // Only slice into 512 KB chunks for IOS / ANDROID_VR fallback streams that 403 on >~1 MB Ranges.
+        if (!chunkingEnabledProvider() || !isYtPlayback || (dataSpec.length != C.LENGTH_UNSET.toLong() && dataSpec.length <= chunkSize)) {
             chunkedMode = false
             baseSpec = dataSpec
             return upstream.open(dataSpec)

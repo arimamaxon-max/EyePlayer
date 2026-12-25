@@ -133,7 +133,7 @@ class AudioDiskCache(context: Context) {
         val tmpFile = File(cacheDir, "$key.part")
         try {
             ensureActive()
-            val resolved = yt.resolveAudioUrl(id, allowHls = false, preferHls = false, skipCache = true)
+            val resolved = yt.resolveAudioUrl(id, allowHls = false, preferHls = false, skipCache = false)
             ensureActive()
             if (resolved.url.isBlank() || resolved.isHls) return@withContext false
 

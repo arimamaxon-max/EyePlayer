@@ -169,6 +169,14 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
         FrostPlaybackService.onRemotePrev = { mainHandler.post { playPrevious() } }
 
         restoreLastSession()
+        // Pre-warm visitorData & current track URL immediately so first Play tap is near-instant!
+        viewModelScope.launch(Dispatchers.IO) {
+            yt.prewarmVisitorData()
+            val first = _uiState.value.currentTrack
+            if (first != null && first.source == "yt" && !first.hasLocalSource() && first.videoId.isNotEmpty()) {
+                yt.prefetchAudioUrl(first.videoId)
+            }
+        }
         migrateLegacyLlFavoritesIfNeeded()
         refreshOfflineTracks(silent = true)
         refreshCacheSize()
@@ -895,7 +903,7 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
                         val resolved = yt.resolveAudioUrl(track.videoId, allowHls = useHls, preferHls = useHls)
                         ensureActive()
                         isHlsStream = resolved.isHls
-                        FrostPlaybackService.activeService?.updateStreamUserAgent(resolved.userAgent)
+                        FrostPlaybackService.activeService?.updateStreamOptions(resolved.userAgent, resolved.useChunkedRange)
                         Uri.parse(resolved.url)
                     }
                 }
@@ -981,6 +989,18 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 applyFxToService()
+
+                // Immediately warm URLs (tiny ~15KB JSON, zero audio bandwidth impact!) for next 2 tracks
+                // so tapping Next or auto-advancing skips InnerTube resolve completely (even on >10 min mixes!)
+                viewModelScope.launch(Dispatchers.IO) {
+                    val qNow = _uiState.value.queue
+                    for (offset in 1..2) {
+                        val next = qNow.getOrNull(index + offset) ?: continue
+                        if (next.source == "yt" && !next.hasLocalSource() && next.videoId.isNotEmpty()) {
+                            yt.prefetchAudioUrl(next.videoId)
+                        }
+                    }
+                }
 
                 prefetchJob = viewModelScope.launch(Dispatchers.IO) {
                     // Wait until the active track is playing smoothly with a large buffer (>= 25s ahead)
@@ -1809,6 +1829,6 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        const val APP_VERSION = "1.6.7"
+        const val APP_VERSION = "1.7.0"
     }
 }

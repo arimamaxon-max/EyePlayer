@@ -24,32 +24,41 @@ import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-data class ResolvedAudio(val url: String, val userAgent: String, val isHls: Boolean = false)
+data class ResolvedAudio(
+    val url: String,
+    val userAgent: String,
+    val isHls: Boolean = false,
+    val useChunkedRange: Boolean = false
+)
 
 class YouTubeService(private val auth: YouTubeAuth) {
 
     private data class CachedAudioUrl(val audio: ResolvedAudio, val expiresAtMs: Long)
 
-    private val client = OkHttpClient.Builder()
-        .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    private val client = sharedStreamClient
 
     private val http1Client = OkHttpClient.Builder()
         .connectionPool(okhttp3.ConnectionPool(4, 5, TimeUnit.MINUTES))
         .protocols(listOf(Protocol.HTTP_1_1))
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(3500, TimeUnit.MILLISECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(7, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
     private val playerClient = client.newBuilder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .callTimeout(5500, TimeUnit.MILLISECONDS)
+        .connectTimeout(3500, TimeUnit.MILLISECONDS)
+        .readTimeout(4500, TimeUnit.MILLISECONDS)
+        .callTimeout(5000, TimeUnit.MILLISECONDS)
         .build()
+
+    private val probeClient = client.newBuilder()
+        .connectTimeout(2500, TimeUnit.MILLISECONDS)
+        .readTimeout(2500, TimeUnit.MILLISECONDS)
+        .callTimeout(3000, TimeUnit.MILLISECONDS)
+        .build()
+
+    private val prefetchInFlight = ConcurrentHashMap<String, Boolean>()
     private val visitorMutex = Mutex()
     private var visitorData: String = ""
     private var visitorExpiresMs: Long = 0L
@@ -367,8 +376,8 @@ class YouTubeService(private val auth: YouTubeAuth) {
             return@withContext scAudio
         }
 
-        val vd = ensureVisitorData()
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(22)
+        var vd = ensureVisitorData()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(16)
         val attemptsLog = mutableListOf<String>()
 
         fun attempt(
@@ -387,11 +396,11 @@ class YouTubeService(private val auth: YouTubeAuth) {
             hl: String,
             gl: String,
             useAuth: Boolean,
+            useChunkedRange: Boolean,
             thirdPartyEmbed: Boolean = false
         ): ResolvedAudio? {
             resolverContext.ensureActive()
             if (System.nanoTime() >= deadline) return null
-            if (preferHls && (tag == "www:VR171" || tag == "www:VR")) return null
             return resolveWithClient(
                 tag = tag,
                 endpointUrl = endpointUrl,
@@ -410,6 +419,7 @@ class YouTubeService(private val auth: YouTubeAuth) {
                 hl = hl,
                 gl = gl,
                 useAuth = useAuth,
+                useChunkedRange = useChunkedRange,
                 thirdPartyEmbed = thirdPartyEmbed,
                 allowHls = allowHls,
                 preferHls = preferHls,
@@ -417,21 +427,27 @@ class YouTubeService(private val auth: YouTubeAuth) {
             )
         }
 
-        // Verified live 2026-12-25 (512KB Range):
-        // VISIONOS 0.1 direct (101ms resolve, 28ms/512KB = 17.8 MB/s!) > IOS 20.11.6 (208ms, 15.8 MB/s!) > ANDROID_VR 1.56.21 (649ms, 1.4 MB/s).
-        // Keep preferHls=false so VISIONOS serves fast direct adaptiveFormats instead of slow HLS manifests.
+        // Verified live 2026-12-25:
+        // VISIONOS 0.1 direct accepts open-ended bytes=0- HTTP 206 (no 512KB chunk overhead!) & works on bot-checked tracks.
+        // Probe bytes=0-0 catches 403/410 poison-pill URLs BEFORE ExoPlayer touches them AND warms the shared OkHttp socket!
         var resolved =
-            attempt("www:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "en", "US", false)
-                ?: attempt("www:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "en", "US", false)
-                ?: attempt("www:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "en", "US", false)
-                ?: attempt("www:VIS_RU", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", false)
-                ?: attempt("www:TV", WWW_PLAYER_URL, "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", "", "", "", "", 0, "85", TV_EMBEDDED_UA, false, "en", "US", false, thirdPartyEmbed = true)
-                ?: attempt("www:AND", WWW_PLAYER_URL, "ANDROID", "20.10.38", "", "", "Android", "11", 30, "3", ANDROID_UA, true, "en", "US", false)
+            attempt("www:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "en", "US", false, useChunkedRange = false)
+
+        if (resolved == null) {
+            // Refresh visitorData once and retry VISIONOS immediately (recovers HTTP 400 / stale token / TCP reset)
+            val freshVd = ensureVisitorData(forceRefresh = true)
+            if (freshVd.isNotEmpty()) vd = freshVd
+            resolved = attempt("www:VIS_RETRY", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "en", "US", false, useChunkedRange = false)
+                ?: attempt("www:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "en", "US", false, useChunkedRange = true)
+                ?: attempt("www:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "en", "US", false, useChunkedRange = true)
+                ?: attempt("www:VIS_RU", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", false, useChunkedRange = false)
+                ?: attempt("www:AND", WWW_PLAYER_URL, "ANDROID", "20.10.38", "", "", "Android", "11", 30, "3", ANDROID_UA, true, "en", "US", false, useChunkedRange = true)
+        }
 
         if (resolved == null && auth.isAuthenticated) {
-            resolved = attempt("auth:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", true)
-                ?: attempt("auth:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "ru", "RU", true)
-                ?: attempt("auth:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "ru", "RU", true)
+            resolved = attempt("auth:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", true, useChunkedRange = false)
+                ?: attempt("auth:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "ru", "RU", true, useChunkedRange = true)
+                ?: attempt("auth:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "ru", "RU", true, useChunkedRange = true)
         }
 
         if (resolved == null || resolved.url.isEmpty()) {
@@ -445,6 +461,25 @@ class YouTubeService(private val auth: YouTubeAuth) {
         resolverContext.ensureActive()
         if (!skipCache && version == generation.get()) audioCache[id] = CachedAudioUrl(resolved, System.currentTimeMillis() + 45 * 60_000L)
         resolved
+    }
+
+    suspend fun prewarmVisitorData() {
+        try {
+            withContext(Dispatchers.IO) { ensureVisitorData(forceRefresh = false) }
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun prefetchAudioUrl(videoId: String) {
+        val id = videoId.trim()
+        if (id.isEmpty() || tryGetCachedAudioUrl(id) != null) return
+        if (prefetchInFlight.putIfAbsent(id, true) != null) return
+        try {
+            resolveAudioUrl(id, allowHls = false, preferHls = false, skipCache = false)
+        } catch (_: Exception) {
+        } finally {
+            prefetchInFlight.remove(id)
+        }
     }
 
     suspend fun downloadTrackOffline(context: Context, track: TrackItem): String = withContext(Dispatchers.IO) {
@@ -511,6 +546,7 @@ class YouTubeService(private val auth: YouTubeAuth) {
         hl: String,
         gl: String,
         useAuth: Boolean,
+        useChunkedRange: Boolean,
         thirdPartyEmbed: Boolean,
         allowHls: Boolean,
         preferHls: Boolean,
@@ -596,8 +632,9 @@ class YouTubeService(private val auth: YouTubeAuth) {
                         if (directUrl.isEmpty()) continue
                         val bitrate = fmt.optInt("bitrate", 0)
                         val bonus = when {
-                            mime.contains("mp4a", ignoreCase = true) -> 60000
-                            mime.contains("opus", ignoreCase = true) || mime.contains("webm", ignoreCase = true) -> 45000
+                            // Prefer Opus/WebM for instant playback startup (no M4A moov-at-end extra Range seek!)
+                            mime.contains("opus", ignoreCase = true) || mime.contains("webm", ignoreCase = true) -> 60000
+                            mime.contains("mp4a", ignoreCase = true) -> 45000
                             else -> 0
                         }
                         val score = bitrate + bonus
@@ -608,15 +645,25 @@ class YouTubeService(private val auth: YouTubeAuth) {
                     }
                 }
 
-                when {
-                    allowHls && preferHls && hlsUrl.isNotEmpty() -> ResolvedAudio(hlsUrl, userAgent, isHls = true)
-                    bestUrl.isNotEmpty() -> ResolvedAudio(bestUrl, userAgent, isHls = false)
-                    allowHls && hlsUrl.isNotEmpty() -> ResolvedAudio(hlsUrl, userAgent, isHls = true)
+                val candidate = when {
+                    allowHls && preferHls && hlsUrl.isNotEmpty() -> ResolvedAudio(hlsUrl, userAgent, isHls = true, useChunkedRange = false)
+                    bestUrl.isNotEmpty() -> ResolvedAudio(bestUrl, userAgent, isHls = false, useChunkedRange = useChunkedRange)
+                    allowHls && hlsUrl.isNotEmpty() -> ResolvedAudio(hlsUrl, userAgent, isHls = true, useChunkedRange = false)
                     else -> {
                         attemptsLog.add("$tag:no-audio")
-                        null
+                        return null
                     }
                 }
+
+                if (!candidate.isHls) {
+                    // 1-byte Range probe: catches poison-pill 403/410 URLs AND warms the shared OkHttp TLS socket!
+                    val probeCode = probeStreamUrl(candidate.url, candidate.userAgent)
+                    if (probeCode == 401 || probeCode == 403 || probeCode == 404 || probeCode == 410 || probeCode == 429) {
+                        attemptsLog.add("$tag:stream-$probeCode")
+                        return null
+                    }
+                }
+                candidate
             }
         } catch (e: Exception) {
             val msg = e.message?.trim()?.take(48).orEmpty()
@@ -625,12 +672,30 @@ class YouTubeService(private val auth: YouTubeAuth) {
         }
     }
 
-    private suspend fun ensureVisitorData(): String {
+    private fun probeStreamUrl(url: String, userAgent: String): Int {
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .header("Accept-Encoding", "identity")
+                .header("Range", "bytes=0-0")
+                .build()
+            probeClient.newCall(req).execute().use { r ->
+                // Drain tiny 1-byte body so OkHttp returns the warm connection to the pool for ExoPlayer!
+                try { r.body?.bytes() } catch (_: Exception) { }
+                r.code
+            }
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    private suspend fun ensureVisitorData(forceRefresh: Boolean = false): String {
         val now = System.currentTimeMillis()
-        if (visitorData.isNotEmpty() && now < visitorExpiresMs) return visitorData
+        if (!forceRefresh && visitorData.isNotEmpty() && now < visitorExpiresMs) return visitorData
         return visitorMutex.withLock {
             val innerNow = System.currentTimeMillis()
-            if (visitorData.isNotEmpty() && innerNow < visitorExpiresMs) return@withLock visitorData
+            if (!forceRefresh && visitorData.isNotEmpty() && innerNow < visitorExpiresMs) return@withLock visitorData
             for (http in listOf(playerClient, http1Client)) {
                 try {
                     val payload = JSONObject().put(
@@ -920,7 +985,16 @@ class YouTubeService(private val auth: YouTubeAuth) {
     }
 
     companion object {
-        const val DEFAULT_STREAM_UA = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+        val sharedStreamClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
+        }
+
+        const val DEFAULT_STREAM_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
         private const val VR_171_UA = "com.google.android.apps.youtube.vr.oculus/1.71.26 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
         private const val ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
         private const val ANDROID_MUSIC_UA = "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 11) gzip"
