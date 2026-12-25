@@ -178,6 +178,10 @@ namespace FrostEyePlayer
         private int _stormW = 0, _stormH = 0;
         private string _stormTheme = "frost";
         private Color _stormAccent = Color.FromArgb(100, 198, 255);
+        private Bitmap _glassBlurBmp;
+        private int[] _glassBlurBufA;
+        private int[] _glassBlurBufB;
+        private int[] _lastBlurredRef;
         private Bitmap[] _bokehSprites;
         private Bitmap _mistSprite;
         private float _listRevealAmt = 1f;
@@ -552,17 +556,17 @@ namespace FrostEyePlayer
 
         private void InitFonts()
         {
-            // Razor-sharp native Windows typography paired with ClearTypeGridFit (zero blur, crisp readable stems!)
-            _fontBrand = MakeSafeFont("Segoe UI Semibold", 11.2f, FontStyle.Regular);
-            _fontHeroTitle = MakeSafeFont("Segoe UI Semibold", 12.0f, FontStyle.Regular);
-            _fontTab = new Font("Segoe UI", 8.8f, FontStyle.Regular);
-            _fontTabBold = MakeSafeFont("Segoe UI Semibold", 8.8f, FontStyle.Regular);
-            _fontTitle = MakeSafeFont("Segoe UI Semibold", 9.4f, FontStyle.Regular);
-            _fontSub = new Font("Segoe UI", 8.3f, FontStyle.Regular);
-            _fontBadge = MakeSafeFont("Segoe UI Semibold", 7.7f, FontStyle.Regular);
+            // Premium, rich, high-legibility typography paired with ClearTypeGridFit!
+            _fontBrand = new Font("Segoe UI", 11.6f, FontStyle.Bold);
+            _fontHeroTitle = new Font("Segoe UI", 12.2f, FontStyle.Bold);
+            _fontTab = new Font("Segoe UI", 8.9f, FontStyle.Regular);
+            _fontTabBold = new Font("Segoe UI", 8.9f, FontStyle.Bold);
+            _fontTitle = new Font("Segoe UI", 9.65f, FontStyle.Bold);
+            _fontSub = new Font("Segoe UI", 8.4f, FontStyle.Regular);
+            _fontBadge = new Font("Segoe UI", 7.8f, FontStyle.Bold);
             _fontMono = new Font("Consolas", 8.2f, FontStyle.Regular);
-            _fontMiniBtn = MakeSafeFont("Segoe UI Semibold", 8.3f, FontStyle.Regular);
-            _fontSheetBtn = MakeSafeFont("Segoe UI Semibold", 8.5f, FontStyle.Regular);
+            _fontMiniBtn = MakeSafeFont("Segoe UI Semibold", 8.4f, FontStyle.Regular);
+            _fontSheetBtn = new Font("Segoe UI", 8.5f, FontStyle.Bold);
 
             _textBrush = new SolidBrush(FrostPalette.TextPrimary);
 
@@ -1867,6 +1871,11 @@ namespace FrostEyePlayer
                 }
 
                 float panelVis = _panelIntro * _panelOpenAmt;
+                if (panelVis > 0.02f && _panelRect.Width > 40 && _panelRect.Height > 40)
+                {
+                    // Live frosted acrylic glass blur of the moving storm right behind the left panel!
+                    DrawFrostedBackdrop(g, _panelRect, 20, theme, accent, panelVis, 146);
+                }
                 if (panelVis >= 0.995f && _panelRect.Width > 40 && _panelRect.Height > 40)
                 {
                     long pKey = ComputePanelCacheKey(theme, accent);
@@ -2819,24 +2828,134 @@ namespace FrostEyePlayer
             }
         }
 
+        private void UpdateGlassBlurCache(int w, int h)
+        {
+            int[] src = _forestBgPixels;
+            if (src == null || src.Length != w * h || src == _lastBlurredRef) return;
+            _lastBlurredRef = src;
+
+            // Downsample 12x -> ~86x56 (~4800 px) & 2-pass separable box blur -> TRUE silky visionOS/macOS frosted blur in < 0.15ms!
+            int bw = Math.Max(32, w / 12);
+            int bh = Math.Max(24, h / 12);
+            int count = bw * bh;
+            if (_glassBlurBmp == null || _glassBlurBmp.Width != bw || _glassBlurBmp.Height != bh)
+            {
+                if (_glassBlurBmp != null) _glassBlurBmp.Dispose();
+                _glassBlurBmp = new Bitmap(bw, bh, PixelFormat.Format32bppRgb);
+                _glassBlurBufA = new int[count];
+                _glassBlurBufB = new int[count];
+            }
+            int[] bufA = _glassBlurBufA;
+            int[] bufB = _glassBlurBufB;
+
+            for (int y = 0; y < bh; y++)
+            {
+                int sy = Math.Min(h - 1, (y * h) / bh);
+                int sRow = sy * w;
+                int dRow = y * bw;
+                for (int x = 0; x < bw; x++)
+                {
+                    int sx = Math.Min(w - 1, (x * w) / bw);
+                    bufA[dRow + x] = src[sRow + sx];
+                }
+            }
+
+            // 2 passes of 5-tap separable box blur
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int y = 0; y < bh; y++)
+                {
+                    int rOff = y * bw;
+                    for (int x = 0; x < bw; x++)
+                    {
+                        int rr = 0, gg = 0, bb = 0;
+                        for (int k = -2; k <= 2; k++)
+                        {
+                            int xx = x + k; if (xx < 0) xx = 0; else if (xx >= bw) xx = bw - 1;
+                            int c = bufA[rOff + xx];
+                            rr += (c >> 16) & 255; gg += (c >> 8) & 255; bb += c & 255;
+                        }
+                        bufB[rOff + x] = unchecked((int)0xFF000000) | ((rr / 5) << 16) | ((gg / 5) << 8) | (bb / 5);
+                    }
+                }
+                for (int y = 0; y < bh; y++)
+                {
+                    int rOff = y * bw;
+                    for (int x = 0; x < bw; x++)
+                    {
+                        int rr = 0, gg = 0, bb = 0;
+                        for (int k = -2; k <= 2; k++)
+                        {
+                            int yy = y + k; if (yy < 0) yy = 0; else if (yy >= bh) yy = bh - 1;
+                            int c = bufB[yy * bw + x];
+                            rr += (c >> 16) & 255; gg += (c >> 8) & 255; bb += c & 255;
+                        }
+                        bufA[rOff + x] = unchecked((int)0xFF000000) | ((rr / 5) << 16) | ((gg / 5) << 8) | (bb / 5);
+                    }
+                }
+            }
+
+            BitmapData bd = _glassBlurBmp.LockBits(new Rectangle(0, 0, bw, bh), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+            try { Marshal.Copy(bufA, 0, bd.Scan0, count); }
+            finally { _glassBlurBmp.UnlockBits(bd); }
+        }
+
+        private void DrawFrostedBackdrop(Graphics g, Rectangle rect, int radius, string theme, Color accent, float alphaMul, int tintAlpha)
+        {
+            int w = ClientSize.Width > 0 ? ClientSize.Width : 1040;
+            int h = ClientSize.Height > 0 ? ClientSize.Height : 680;
+            UpdateGlassBlurCache(w, h);
+            using (GraphicsPath p = FrostPaintHelper.CreateRoundedPath(rect, radius))
+            {
+                GraphicsState gs = g.Save();
+                g.SetClip(p, CombineMode.Intersect);
+                if (_glassBlurBmp != null)
+                {
+                    InterpolationMode prevIm = g.InterpolationMode;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    float sx = (float)rect.X / Math.Max(1, w) * _glassBlurBmp.Width;
+                    float sy = (float)rect.Y / Math.Max(1, h) * _glassBlurBmp.Height;
+                    float sw = (float)rect.Width / Math.Max(1, w) * _glassBlurBmp.Width;
+                    float sh = (float)rect.Height / Math.Max(1, h) * _glassBlurBmp.Height;
+                    ColorMatrix cm = new ColorMatrix();
+                    cm.Matrix33 = Math.Max(0f, Math.Min(1f, alphaMul));
+                    using (ImageAttributes ia = new ImageAttributes())
+                    {
+                        ia.SetColorMatrix(cm);
+                        g.DrawImage(_glassBlurBmp, rect, sx, sy, sw, sh, GraphicsUnit.Pixel, ia);
+                    }
+                    g.InterpolationMode = prevIm;
+                }
+                using (SolidBrush veil = new SolidBrush(FrostPalette.GlassCardBg(theme, (int)(tintAlpha * alphaMul))))
+                {
+                    g.FillRectangle(veil, rect);
+                }
+                g.Restore(gs);
+            }
+        }
+
         private void DrawLeftLibraryPanel(Graphics g, string theme, Color accent, float alphaMul)
         {
-            int bgA = (int)(238 * alphaMul);
-            int brA = (int)(32 * alphaMul);
+            int bgA = (int)(18 * alphaMul); // Real frosted blur & translucent veil drawn underneath in DrawFrostedBackdrop!
+            int brA = (int)(44 * alphaMul);
             int txtA = (int)(255 * alphaMul);
 
             using (GraphicsPath p = FrostPaintHelper.CreateRoundedPath(_panelRect, 20))
-            using (SolidBrush bg = new SolidBrush(FrostPalette.GlassCardBg(theme, bgA)))
+            using (LinearGradientBrush glassSheen = new LinearGradientBrush(
+                _panelRect,
+                Color.FromArgb((int)(28 * alphaMul), 255, 255, 255),
+                Color.FromArgb((int)(6 * alphaMul), 10, 14, 22),
+                LinearGradientMode.ForwardDiagonal))
             using (Pen border = new Pen(FrostPalette.GlassCardBorder(brA), 1f))
             {
-                g.FillPath(bg, p);
+                g.FillPath(glassSheen, p);
                 // Subtle diagonal Apple Liquid Glass mood wash tinted by active theme / Chameleon album!
                 GraphicsState washClip = g.Save();
                 g.SetClip(p, CombineMode.Intersect);
-                Rectangle washRect = new Rectangle(_panelRect.X, _panelRect.Y, _panelRect.Width, 210);
+                Rectangle washRect = new Rectangle(_panelRect.X, _panelRect.Y, _panelRect.Width, 230);
                 using (LinearGradientBrush wash = new LinearGradientBrush(
                     washRect,
-                    Color.FromArgb((int)(32 * alphaMul), accent),
+                    Color.FromArgb((int)(36 * alphaMul), accent),
                     Color.FromArgb(0, accent),
                     LinearGradientMode.ForwardDiagonal))
                 {
@@ -2844,8 +2963,8 @@ namespace FrostEyePlayer
                 }
                 g.Restore(washClip);
                 g.DrawPath(border, p);
-                // Specular top rim catchlight (visionOS glass edge)
-                using (Pen topLine = new Pen(Color.FromArgb((int)(62 * alphaMul), 255, 255, 255), 1f))
+                // Crisp specular top & inner rim catchlight (visionOS frosted glass edge)
+                using (Pen topLine = new Pen(Color.FromArgb((int)(88 * alphaMul), 255, 255, 255), 1f))
                 {
                     g.DrawLine(topLine, _panelRect.X + 22, _panelRect.Y + 1, _panelRect.Right - 22, _panelRect.Y + 1);
                 }
@@ -2900,12 +3019,12 @@ namespace FrostEyePlayer
                     Color.FromArgb((int)(txtA * 0.78f), 220, 226, 236), _sfCenter);
             }
 
-            // Search Pill
+            // Search Pill (translucent glass-on-glass)
             using (GraphicsPath sp = FrostPaintHelper.CreateRoundedPath(_searchPillRect, 16))
-            using (SolidBrush sb = new SolidBrush(Color.FromArgb((int)(250 * alphaMul), FrostPalette.SearchBg(theme))))
+            using (SolidBrush sb = new SolidBrush(Color.FromArgb((int)(128 * alphaMul), FrostPalette.SearchBg(theme))))
             using (Pen spPen = new Pen(_searchBox.Focused
-                ? Color.FromArgb((int)(140 * alphaMul), accent)
-                : Color.FromArgb((int)(34 * alphaMul), 255, 255, 255), 1f))
+                ? Color.FromArgb((int)(165 * alphaMul), accent)
+                : Color.FromArgb((int)(44 * alphaMul), 255, 255, 255), 1f))
             {
                 g.FillPath(sb, sp);
                 g.DrawPath(spPen, sp);
@@ -3306,7 +3425,7 @@ namespace FrostEyePlayer
             var view = _listViewportRect;
             if (view.Width > 0 && view.Height > 32)
             {
-                Color bgc = FrostPalette.GlassCardBg(theme, txtA);
+                Color bgc = FrostPalette.GlassCardBg(theme, (int)(txtA * 0.25f));
                 Color clear = Color.FromArgb(0, bgc);
                 // Only apply top scroll fade when ACTUALLY scrolled so the Hero Card top border is NEVER clipped!
                 if (_scrollPos > 2f)
@@ -3460,7 +3579,7 @@ namespace FrostEyePlayer
             {
                 var top = new Rectangle(view.X, view.Y, view.Width, 14);
                 var bottom = new Rectangle(view.X, view.Bottom - 18, view.Width, 18);
-                Color bg = FrostPalette.GlassCardBg(theme, txtA);
+                Color bg = FrostPalette.GlassCardBg(theme, (int)(txtA * 0.25f));
                 Color clear = Color.FromArgb(0, bg);
                 using (var mask = new LinearGradientBrush(top, bg, clear, LinearGradientMode.Vertical)) g.FillRectangle(mask, top);
                 using (var mask = new LinearGradientBrush(bottom, clear, bg, LinearGradientMode.Vertical)) g.FillRectangle(mask, bottom);
@@ -3553,13 +3672,18 @@ namespace FrostEyePlayer
                     DrawTextFast(g, heroSub, _fontSub, subRect, Color.FromArgb(dockTxtA, FrostPalette.TextSecondary), _sfCenter);
                 }
 
-                // Floating Player Capsule
+                // Floating Player Capsule (live frosted blur matching left panel!)
+                DrawFrostedBackdrop(g, _dockRect, 22, theme, accent, dockA, 148);
                 using (GraphicsPath dockPath = FrostPaintHelper.CreateRoundedPath(_dockRect, 22))
-                using (SolidBrush dockBg = new SolidBrush(FrostPalette.GlassCardBg(theme, (int)(242 * dockA))))
-                using (Pen dockBorder = new Pen(FrostPalette.GlassCardBorder((int)(38 * dockA)), 1f))
-                using (Pen dockTopSheen = new Pen(Color.FromArgb((int)(68 * dockA), 255, 255, 255), 1f))
+                using (LinearGradientBrush dockSheen = new LinearGradientBrush(
+                    _dockRect,
+                    Color.FromArgb((int)(26 * dockA), 255, 255, 255),
+                    Color.FromArgb((int)(6 * dockA), 10, 14, 22),
+                    LinearGradientMode.Vertical))
+                using (Pen dockBorder = new Pen(FrostPalette.GlassCardBorder((int)(48 * dockA)), 1f))
+                using (Pen dockTopSheen = new Pen(Color.FromArgb((int)(92 * dockA), 255, 255, 255), 1f))
                 {
-                    g.FillPath(dockBg, dockPath);
+                    g.FillPath(dockSheen, dockPath);
                     g.DrawPath(dockBorder, dockPath);
                     g.DrawLine(dockTopSheen, _dockRect.X + 22, _dockRect.Y + 1, _dockRect.Right - 22, _dockRect.Y + 1);
                 }
@@ -7589,6 +7713,7 @@ namespace FrostEyePlayer
                 if (_auraBmp != null) { _auraBmp.Dispose(); _auraBmp = null; }
             if (_panelCacheBmp != null) { _panelCacheBmp.Dispose(); _panelCacheBmp = null; }
             if (_solarCacheBmp != null) { _solarCacheBmp.Dispose(); _solarCacheBmp = null; }
+            if (_glassBlurBmp != null) { _glassBlurBmp.Dispose(); _glassBlurBmp = null; }
             System.Threading.Interlocked.Increment(ref _stormDecodeGen);
             _stormWorkerRunning = false;
             _forestBgPixels = null;

@@ -1808,6 +1808,6 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        const val APP_VERSION = "1.5.8"
+        const val APP_VERSION = "1.5.9"
     }
 }
