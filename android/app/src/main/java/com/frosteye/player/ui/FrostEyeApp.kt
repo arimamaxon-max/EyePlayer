@@ -47,6 +47,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import com.frosteye.player.data.CoverCache
 import androidx.compose.foundation.clickable
@@ -992,18 +994,11 @@ private fun CosmicCornerBackdrop(
         label = "cosmicClock"
     )
 
-    // Periodic photorealistic Gargantua black holes STRICTLY in free upper-left / lower-right corners!
-    val cyc1 = ((clock + 2.0f) % 24f) / 24f
-    val vis1 = if (cyc1 <= 0.46f) {
-        val s = kotlin.math.sin((cyc1 / 0.46f) * kotlin.math.PI).toFloat()
-        s * s * (3f - 2f * s)
-    } else 0f
-
-    val cyc2 = ((clock + 13.5f) % 24f) / 24f
-    val vis2 = if (cyc2 <= 0.46f) {
-        val s = kotlin.math.sin((cyc2 / 0.46f) * kotlin.math.PI).toFloat()
-        s * s * (3f - 2f * s)
-    } else 0f
+    // Reusable volumetric Gargantua shader buffers (ZERO per-frame allocation, ZERO static PNGs!)
+    val bhW = 100
+    val bhH = 70
+    val bhState = remember { BhShaderBuffers(bhW, bhH) }
+    val isObsidian = palette.name == "obsidian"
 
     Box(modifier = modifier) {
         // 1. Seamless corner ambient aurora glows + twinkling stars + 4-point flares + shooting stars
@@ -1089,45 +1084,301 @@ private fun CosmicCornerBackdrop(
             }
         }
 
-        // 2. Photorealistic Gargantua Black Hole — upper-left FREE corner (never touches eye!)
-        if (vis1 > 0.02f) {
-            Image(
-                painter = painterResource(id = R.drawable.black_hole),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = 6.dp, start = 4.dp)
-                    .width(152.dp)
-                    .graphicsLayer {
-                        alpha = vis1 * 0.92f
-                        val sc = 0.94f + 0.07f * vis1 + 0.02f * kotlin.math.sin(clock * 0.8f)
-                        scaleX = sc
-                        scaleY = sc
-                        rotationZ = -4f + 3f * kotlin.math.sin(clock * 0.35f)
-                    }
+        // 2. Real-time volumetric Interstellar Gargantua VFX strictly in FREE outer corners (ZERO static PNGs!)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
+            drawCinematicBlackHoleVfx(
+                buffers = bhState,
+                bx = 68.dp.toPx(),
+                by = 56.dp.toPx(),
+                halfW = 68.dp.toPx(),
+                t = clock,
+                period = 12f,
+                offset = 0.8f,
+                tiltSign = 1f,
+                accent = palette.accent,
+                isObsidian = isObsidian
+            )
+            drawCinematicBlackHoleVfx(
+                buffers = bhState,
+                bx = w - 64.dp.toPx(),
+                by = h - 54.dp.toPx(),
+                halfW = 62.dp.toPx(),
+                t = clock,
+                period = 12f,
+                offset = 6.8f,
+                tiltSign = -1f,
+                accent = palette.accent,
+                isObsidian = isObsidian
             )
         }
+    }
+}
 
-        // 3. Photorealistic Gargantua Black Hole — lower-right FREE corner (never touches eye!)
-        if (vis2 > 0.02f) {
-            Image(
-                painter = painterResource(id = R.drawable.black_hole),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = 12.dp, end = 4.dp)
-                    .width(142.dp)
-                    .graphicsLayer {
-                        alpha = vis2 * 0.88f
-                        val sc = 0.94f + 0.07f * vis2 + 0.02f * kotlin.math.cos(clock * 0.7f)
-                        scaleX = sc
-                        scaleY = sc
-                        rotationZ = 4f - 3f * kotlin.math.cos(clock * 0.32f)
-                    }
-            )
+private class BhShaderBuffers(val w: Int, val h: Int) {
+    val px = IntArray(w * h)
+    val bmp: android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+}
+
+private fun bhSmooth(e0: Float, e1: Float, x: Float): Float {
+    val v = ((x - e0) / (e1 - e0)).coerceIn(0f, 1f)
+    return v * v * (3f - 2f * v)
+}
+
+private fun bhFastExpNeg(x: Float): Float {
+    if (x > 8f) return 0f
+    var t = 1f - x * 0.0625f
+    if (t <= 0f) return 0f
+    t *= t; t *= t; t *= t; t *= t
+    return t
+}
+
+private fun bhGasFlow(r: Float, ang: Float, t: Float, tiltSign: Float): Float {
+    val p1 = ang * 2.0f - kotlin.math.ln(r + 0.08f) * 6.5f * tiltSign + t * 2.4f * tiltSign
+    val p2 = ang * 4.0f - r * 14.0f * tiltSign + t * 3.8f * tiltSign
+    val p3 = ang * 7.0f + r * 26.0f * tiltSign - t * 5.2f * tiltSign
+    val f1 = 0.5f + 0.5f * kotlin.math.sin(p1 + 0.65f * kotlin.math.sin(r * 11f - t * 1.9f))
+    val f2 = 0.5f + 0.5f * kotlin.math.sin(p2)
+    val f3 = 0.5f + 0.5f * kotlin.math.sin(p3)
+    val lanes = 0.72f + 0.28f * kotlin.math.sin(r * 38f - t * 3.4f + f1 * 1.5f)
+    return (0.50f + 0.85f * (f1 * 0.48f + f2 * 0.32f + f3 * 0.20f)) * lanes
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCinematicBlackHoleVfx(
+    buffers: BhShaderBuffers,
+    bx: Float,
+    by: Float,
+    halfW: Float,
+    t: Float,
+    period: Float,
+    offset: Float,
+    tiltSign: Float,
+    accent: Color,
+    isObsidian: Boolean
+) {
+    val cyc = ((t + offset) % period) / period
+    if (cyc > 0.72f) return
+    val u = cyc / 0.72f
+
+    var openEase: Float
+    var diskOpen: Float
+    var spinBoost: Float
+    var flash: Float
+    var shockR: Float
+    var shockA: Float
+    var flareA: Float
+    var envA: Float
+
+    when {
+        u < 0.16f -> {
+            val k = u / 0.16f
+            val e = k * k
+            openEase = 0.04f + 0.26f * e
+            diskOpen = 0.08f + 0.32f * e
+            spinBoost = 2.8f - 1.0f * k
+            flash = kotlin.math.sin(k * kotlin.math.PI).toFloat() * 1.25f
+            shockR = 0.05f + k * 0.86f
+            shockA = (1f - k * 0.65f) * bhSmooth(0f, 0.15f, k)
+            flareA = kotlin.math.sin(k * kotlin.math.PI).toFloat() * 1.05f
+            envA = bhSmooth(0f, 0.22f, k)
         }
+        u < 0.34f -> {
+            val k = (u - 0.16f) / 0.18f
+            val e = 1f - (1f - k) * (1f - k) * (1f - k)
+            openEase = 0.30f + 0.70f * e
+            diskOpen = 0.40f + 0.60f * e
+            spinBoost = 1.8f - 0.8f * e
+            flash = (1f - e) * 0.50f
+            shockR = 0.91f + k * 0.08f
+            shockA = (1f - e) * 0.28f
+            flareA = (1f - e) * 0.60f + 0.14f
+            envA = 1f
+        }
+        u < 0.76f -> {
+            openEase = 1f + 0.022f * kotlin.math.sin(t * 2.0f)
+            diskOpen = 1f + 0.018f * kotlin.math.cos(t * 1.6f)
+            spinBoost = 1.0f
+            flash = 0f
+            shockR = 0f
+            shockA = 0f
+            flareA = 0.15f + 0.04f * kotlin.math.sin(t * 2.5f)
+            envA = 1f
+        }
+        else -> {
+            val k = (u - 0.76f) / 0.24f
+            val impl = k * k
+            openEase = (1f - impl * 0.98f).coerceAtLeast(0.02f)
+            diskOpen = (1f - impl * 0.96f).coerceAtLeast(0.03f)
+            spinBoost = 1.0f + impl * 4.5f
+            flash = kotlin.math.sin((k * 1.15f).coerceAtMost(1f) * kotlin.math.PI).toFloat() * 1.35f
+            shockR = 0.06f + k * 0.88f
+            shockA = (1f - k) * 0.90f * bhSmooth(0.12f, 0.38f, k)
+            flareA = kotlin.math.sin(k * kotlin.math.PI).toFloat() * 1.05f
+            envA = bhSmooth(1.0f, 0.70f, k)
+        }
+    }
+    if (envA < 0.015f) return
+
+    val w = buffers.w
+    val h = buffers.h
+    val px = buffers.px
+    val accR = if (isObsidian) 0.96f else accent.red
+    val accG = if (isObsidian) 0.68f else accent.green
+    val accB = if (isObsidian) 0.34f else accent.blue
+    val midR = 0.38f + 0.62f * accR
+    val midG = 0.38f * 0.86f + 0.62f * accG
+    val midB = 0.38f * 0.72f + 0.62f * accB
+
+    val aspectX = w.toFloat() / h.toFloat()
+    val rS = 0.24f * openEase
+    val tilt = tiltSign * (-0.21f + 0.04f * kotlin.math.sin(t * 0.44f))
+    val ct = kotlin.math.cos(tilt)
+    val st = kotlin.math.sin(tilt)
+    val tEff = t * (0.88f + 0.32f * spinBoost)
+    val invW = 2.0f * aspectX / (w - 1)
+    val invH = 2.0f / (h - 1)
+    val shockInv = 1.0f / 0.042f
+    val rSpan = 1.18f * diskOpen
+    val invDiskVar = 1.0f / (0.038f * diskOpen * diskOpen).coerceAtLeast(0.006f)
+    val invBridgeVar = 1.0f / (0.0022f * openEase).coerceAtLeast(0.0005f)
+    val invPhotonW = 1.0f / (0.017f * openEase).coerceAtLeast(0.011f)
+    val invPhotonGW = 1.0f / (0.068f * openEase).coerceAtLeast(0.025f)
+    val invArchBase = 1.0f / (0.068f * diskOpen).coerceAtLeast(0.025f)
+    val shockRadTrue = shockR * 0.90f
+
+    for (iy in 0 until h) {
+        val ny0 = iy * invH - 1f
+        val rowOff = iy * w
+        for (ix in 0 until w) {
+            val nx0 = ix * invW - aspectX
+            val ex = nx0 / aspectX
+            val edgeNorm = kotlin.math.sqrt(ex * ex + ny0 * ny0)
+            if (edgeNorm > 0.98f) {
+                px[rowOff + ix] = 0
+                continue
+            }
+
+            val x = nx0 * ct - ny0 * st
+            val y = nx0 * st + ny0 * ct
+            val r = kotlin.math.sqrt(x * x + y * y) + 1e-5f
+            val invR = 1.0f / r
+            val edgeFade = bhSmooth(0.97f, 0.54f, edgeNorm)
+
+            val doppler = (0.80f - 0.52f * (x / (r + 0.26f)) * tiltSign).coerceIn(0.36f, 1.38f)
+
+            val shadow = bhSmooth(rS * 0.94f, rS * 1.02f, r)
+            val drP = (r - rS * 1.012f) * invPhotonW
+            val photon = bhFastExpNeg(drP * drP) * 1.28f * openEase
+            val drPg = (r - rS * 1.06f) * invPhotonGW
+            val photonGlow = bhFastExpNeg(drPg * drPg) * 0.62f * openEase
+
+            val ang = kotlin.math.atan2(y, x)
+            val absSin = kotlin.math.abs(y * invR)
+            val dLensOut = (r - rS * 1.01f).coerceAtLeast(0f) / ((0.14f + 0.14f * absSin) * diskOpen).coerceAtLeast(0.04f)
+            val lensSheet = bhFastExpNeg(dLensOut * dLensOut * 1.15f) * shadow
+            val archR = rS * (1.16f + 0.12f * absSin)
+            val dArch = (r - archR) * invArchBase
+            val archStream = 0.72f + 0.38f * kotlin.math.sin(ang * 3.0f - tEff * 2.8f * tiltSign + 0.5f * kotlin.math.cos(r * 12f))
+            val arch = bhFastExpNeg(dArch * dArch) * (0.45f + 0.75f * absSin) * archStream * (if (y < 0f) 1.18f else 0.85f) * diskOpen * shadow
+            val lensI = (lensSheet * (0.36f + 0.64f * absSin) * (if (y < 0f) 1.15f else 0.82f) * 0.72f + arch * 0.78f) * diskOpen
+
+            val yAbs = kotlin.math.abs(y)
+            val diskH = (0.048f + 0.056f * (r / 1.1f).coerceAtMost(1f)) * diskOpen
+            val dyDisk = yAbs / diskH.coerceAtLeast(0.014f)
+            val diskVertical = bhFastExpNeg(dyDisk * dyDisk * 1.25f)
+            val diskInner = bhSmooth(rS * 0.96f, rS * 1.20f, r)
+            val diskOuter = bhSmooth(rSpan, rSpan * 0.24f, r)
+            val front = bhSmooth(-0.028f, 0.042f, y)
+
+            val dEll = kotlin.math.sqrt(x * x + (y * 4.8f) * (y * 4.8f))
+            val gas = bhGasFlow(dEll, ang, tEff, tiltSign)
+            val frontBridge = bhFastExpNeg((y * y) * invBridgeVar) * bhSmooth(rS * 1.52f, rS * 0.52f, kotlin.math.abs(x)) * front * 1.05f * diskOpen
+            val diskI = diskVertical * diskInner * diskOuter * gas * (front + (1f - front) * shadow) * 1.08f
+            val outerSheet = bhFastExpNeg((y * y) * invDiskVar) * bhSmooth(rSpan * 1.1f, rSpan * 0.20f, r) * bhSmooth(rS * 0.85f, rS * 1.4f, r) * 0.42f * (front * 0.7f + 0.3f * shadow)
+
+            val flare = if (flareA > 0.01f) bhFastExpNeg((y * y) / 0.0022f) * bhFastExpNeg((x * x) / 0.42f) * flareA * 1.05f else 0f
+            val shock = if (shockA > 0.01f) {
+                val ds = (r - shockRadTrue) * shockInv
+                bhFastExpNeg(ds * ds) * shockA * 0.96f
+            } else 0f
+            val coreFlash = if (flash > 0.01f) {
+                val df = r / (0.13f + flash * 0.14f)
+                bhFastExpNeg(df * df * 1.5f) * flash * 1.45f
+            } else 0f
+
+            val whiteCore = (photon * 1.25f + frontBridge * 1.15f + coreFlash * 1.45f + shock * 0.58f + flare * 0.90f) * doppler
+            val hotPlasma = (diskI * 1.05f + lensI * 1.02f + photonGlow * 0.92f) * doppler
+            val halo = (outerSheet + shock * 0.65f + flare * 0.52f) * (0.76f + 0.24f * doppler)
+
+            val lum = whiteCore + hotPlasma * 0.86f + halo * 0.62f
+            val incand = bhSmooth(0.42f, 1.38f, lum)
+
+            var cr = halo * accR * 0.96f + hotPlasma * midR + whiteCore
+            var cg = halo * accG * 0.90f + hotPlasma * midG + whiteCore * 0.97f
+            var cb = halo * accB * 0.95f + hotPlasma * midB + whiteCore * 0.98f
+
+            cr = cr * (1f - incand * 0.48f) + lum * (incand * 0.54f)
+            cg = cg * (1f - incand * 0.48f) + lum * (incand * 0.51f)
+            cb = cb * (1f - incand * 0.48f) + lum * (incand * 0.49f)
+
+            cr = cr / (1f + cr * 0.62f) * 1.28f
+            cg = cg / (1f + cg * 0.62f) * 1.25f
+            cb = cb / (1f + cb * 0.62f) * 1.28f
+
+            val plasmaA = (lum * 1.18f).coerceIn(0f, 1f)
+            val voidA = (1f - shadow) * (if (rS > 0.04f) 0.98f else 0f)
+            val a = kotlin.math.max(plasmaA, voidA) * edgeFade * envA
+
+            val frontOcc = kotlin.math.max(frontBridge, diskI * front * 0.85f)
+            if (shadow < 0.5f && frontOcc < 0.35f && coreFlash < 0.1f) {
+                val keep = bhSmooth(0f, 0.35f, frontOcc + coreFlash + photon * 0.45f)
+                cr *= keep; cg *= keep; cb *= keep
+            }
+
+            val ir = (cr.coerceIn(0f, 1f) * 255f).toInt()
+            val ig = (cg.coerceIn(0f, 1f) * 255f).toInt()
+            val ib = (cb.coerceIn(0f, 1f) * 255f).toInt()
+            val ia = (a.coerceIn(0f, 1f) * 255f).toInt()
+            px[rowOff + ix] = (ia shl 24) or (ir shl 16) or (ig shl 8) or ib
+        }
+    }
+
+    buffers.bmp.setPixels(px, 0, w, 0, 0, w, h)
+    val drawW = halfW * 2f
+    val drawH = drawW * h / w
+    drawImage(
+        image = buffers.bmp.asImageBitmap(),
+        dstOffset = androidx.compose.ui.unit.IntOffset((bx - halfW).toInt(), (by - drawH * 0.5f).toInt()),
+        dstSize = androidx.compose.ui.unit.IntSize(drawW.toInt().coerceAtLeast(1), drawH.toInt().coerceAtLeast(1)),
+        filterQuality = FilterQuality.Medium
+    )
+
+    // Soft glowing plasma stardust motes orbiting tightly inside the accretion plane
+    if (diskOpen > 0.25f) {
+        drawContext.canvas.save()
+        drawContext.canvas.translate(bx, by)
+        drawContext.canvas.rotate(tiltSign * (-12f + 2.3f * kotlin.math.sin(t * 0.44f)))
+        val warmSpark = Color(midR.coerceIn(0f, 1f), midG.coerceIn(0f, 1f), midB.coerceIn(0f, 1f), 1f)
+        for (p in 0 until 16) {
+            val pPeriod = 2.4f + (p % 5) * 0.48f
+            val life = ((t + p * 0.37f) % pPeriod) / pPeriod
+            val invL = 1f - life
+            val radX = (halfW * 0.80f * diskOpen) * (0.28f + 0.72f * invL)
+            val radY = (drawH * 0.16f * diskOpen) * (0.35f + 0.65f * invL)
+            val angP = p * 1.19f + life * (6.2f + spinBoost * 1.4f) * tiltSign
+            val px1 = kotlin.math.cos(angP) * radX
+            val py1 = kotlin.math.sin(angP) * radY
+            if (kotlin.math.sin(angP) < -0.1f && kotlin.math.abs(px1) < halfW * 0.22f * openEase) continue
+            val ea = kotlin.math.sin(life * kotlin.math.PI).toFloat() * envA * 0.76f
+            if (ea < 0.03f) continue
+            val rDot = (if (p % 4 == 0) 1.15f else 0.78f).dp.toPx()
+            val cCore = if (p % 2 == 0) Color.White else warmSpark
+            drawCircle(warmSpark.copy(alpha = ea * 0.34f), radius = rDot * 2.6f, center = Offset(px1, py1))
+            drawCircle(cCore.copy(alpha = ea), radius = rDot, center = Offset(px1, py1))
+        }
+        drawContext.canvas.restore()
     }
 }
 

@@ -168,6 +168,11 @@ namespace FrostEyePlayer
         private Bitmap _panelCacheBmp;
         private long _panelCacheKey = -1;
         private int _panelCoverRev = 0;
+        private Bitmap _bhBmp;
+        private int[] _bhBuf;
+        private const int BhBufW = 112;
+        private const int BhBufH = 78;
+        private float _bhLastRenderT = -99f;
         private ImageAttributes _auraImgAttr;
         private ColorMatrix _auraColorMatrix;
         private bool _layoutDirty = true;
@@ -263,7 +268,6 @@ namespace FrostEyePlayer
         private Bitmap _brandLogo = null;
         private Bitmap _handLeftBmp = null;
         private Bitmap _handRightBmp = null;
-        private Bitmap _blackHoleBmp = null;
         private float _ambientTime = 0f;
         private DateTime _lastYtFavSyncUtc = DateTime.MinValue;
         private bool _ytFavSyncRunning = false;
@@ -614,10 +618,6 @@ namespace FrostEyePlayer
                 using (System.IO.Stream hr = asm.GetManifestResourceStream("FrostEyePlayer.hand_right.png"))
                 {
                     if (hr != null) { using (Image raw = Image.FromStream(hr)) { _handRightBmp = new Bitmap(raw); } }
-                }
-                using (System.IO.Stream bh = asm.GetManifestResourceStream("FrostEyePlayer.black_hole.png"))
-                {
-                    if (bh != null) { using (Image raw = Image.FromStream(bh)) { _blackHoleBmp = new Bitmap(raw); } }
                 }
             }
             catch { }
@@ -1786,50 +1786,281 @@ namespace FrostEyePlayer
                 }
             }
 
-            // 4. Photorealistic Gargantua Black Holes placed STRICTLY in free outer corners (NEVER overlapping the eye!)
-            int bhTopY = 78;
-            int bhBotY = Math.Max(395, _dockRect.Top - 134);
-            DrawPeriodicBlackHole(g, _blackHoleBmp, stX + 104f, bhTopY, 184f, t, 18.0f, 1.8f, 1f);
+            // 4. Real-time procedural volumetric Interstellar Gargantua VFX strictly in free outer corners (ZERO static PNGs, ZERO eye overlap!)
+            bool isObsidian = string.Equals(_settings.Theme, "obsidian", StringComparison.OrdinalIgnoreCase);
+            int bhTopY = 82;
+            int bhBotY = Math.Max(398, _dockRect.Top - 134);
+            DrawCinematicBlackHoleVfx(g, stX + 108f, bhTopY, 84f, t, 14.0f, 1.4f, 1f, accent, isObsidian);
             if (_dockRect.Top > 470)
             {
-                DrawPeriodicBlackHole(g, _blackHoleBmp, _stageRect.Right - 96f, bhBotY, 174f, t, 23.0f, 11.2f, -1f);
+                DrawCinematicBlackHoleVfx(g, _stageRect.Right - 102f, bhBotY, 76f, t, 17.5f, 9.2f, -1f, accent, isObsidian);
             }
         }
 
-        private static void DrawPeriodicBlackHole(Graphics g, Bitmap bhBmp, float bx, float by, float widthPx, float t, float period, float offset, float tiltSign)
+        private static float BhSmooth(float e0, float e1, float x)
         {
-            if (bhBmp == null) return;
+            float v = (x - e0) / (e1 - e0);
+            if (v < 0f) return 0f;
+            if (v > 1f) return 1f;
+            return v * v * (3f - 2f * v);
+        }
+
+        private static float BhFastExpNeg(float x)
+        {
+            if (x > 8f) return 0f;
+            float t = 1f - x * 0.0625f;
+            if (t <= 0f) return 0f;
+            t *= t; t *= t; t *= t; t *= t;
+            return t;
+        }
+
+        private static float BhGasFlow(float r, float ang, float t, float tiltSign)
+        {
+            float p1 = ang * 2.0f - (float)Math.Log(r + 0.08f) * 6.5f * tiltSign + t * 2.4f * tiltSign;
+            float p2 = ang * 4.0f - r * 14.0f * tiltSign + t * 3.8f * tiltSign;
+            float p3 = ang * 7.0f + r * 26.0f * tiltSign - t * 5.2f * tiltSign;
+            float f1 = 0.5f + 0.5f * (float)Math.Sin(p1 + 0.65f * (float)Math.Sin(r * 11f - t * 1.9f));
+            float f2 = 0.5f + 0.5f * (float)Math.Sin(p2);
+            float f3 = 0.5f + 0.5f * (float)Math.Sin(p3);
+            float lanes = 0.72f + 0.28f * (float)Math.Sin(r * 38f - t * 3.4f + f1 * 1.5f);
+            return (0.50f + 0.85f * (f1 * 0.48f + f2 * 0.32f + f3 * 0.20f)) * lanes;
+        }
+
+        private void DrawCinematicBlackHoleVfx(Graphics g, float bx, float by, float halfW, float t, float period, float offset, float tiltSign, Color accent, bool isObsidian)
+        {
             float cyc = ((t + offset) % period) / period;
-            // Smooth materialization -> linger -> dissolve (~48% visible per cycle)
-            if (cyc > 0.48f) return;
-            float u = cyc / 0.48f;
-            float vis = (float)Math.Sin(u * Math.PI);
-            vis = vis * vis * (3f - 2f * vis);
-            if (vis < 0.03f) return;
+            // Active for ~66% of cycle: 0..0.16 singularity+shockwave, 0.16..0.34 tear open+lensing, 0.34..0.76 living Gargantua, 0.76..1.0 Hawking collapse
+            if (cyc > 0.66f) return;
+            float u = cyc / 0.66f;
 
-            float scale = 0.94f + 0.08f * vis + 0.025f * (float)Math.Sin(t * 0.7f);
-            float w = widthPx * scale;
-            float h = w * (bhBmp.Height / (float)bhBmp.Width);
-            float angle = tiltSign * (-4.5f + 3.2f * (float)Math.Sin(t * 0.32f));
-
-            GraphicsState st = g.Save();
-            InterpolationMode prevInterp = g.InterpolationMode;
-            g.InterpolationMode = InterpolationMode.Bilinear;
-            g.TranslateTransform(bx, by);
-            g.RotateTransform(angle);
-
-            using (ImageAttributes ia = new ImageAttributes())
+            float openEase, diskOpen, spinBoost, flash, shockR, shockA, flareA, envA;
+            if (u < 0.16f)
             {
-                ColorMatrix cm = new ColorMatrix();
-                cm.Matrix33 = vis * 0.96f;
-                ia.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-                Rectangle dest = new Rectangle((int)Math.Round(-w * 0.5f), (int)Math.Round(-h * 0.5f),
-                    Math.Max(1, (int)Math.Round(w)), Math.Max(1, (int)Math.Round(h)));
-                g.DrawImage(bhBmp, dest, 0, 0, bhBmp.Width, bhBmp.Height, GraphicsUnit.Pixel, ia);
+                float k = u / 0.16f;
+                float e = k * k;
+                openEase = 0.04f + 0.26f * e;
+                diskOpen = 0.08f + 0.32f * e;
+                spinBoost = 2.8f - 1.0f * k;
+                flash = (float)Math.Sin(k * Math.PI) * 1.25f;
+                shockR = 0.05f + k * 0.86f;
+                shockA = (1f - k * 0.65f) * BhSmooth(0f, 0.15f, k);
+                flareA = (float)Math.Sin(k * Math.PI) * 1.05f;
+                envA = BhSmooth(0f, 0.22f, k);
+            }
+            else if (u < 0.34f)
+            {
+                float k = (u - 0.16f) / 0.18f;
+                float e = 1f - (1f - k) * (1f - k) * (1f - k);
+                openEase = 0.30f + 0.70f * e;
+                diskOpen = 0.40f + 0.60f * e;
+                spinBoost = 1.8f - 0.8f * e;
+                flash = (1f - e) * 0.50f;
+                shockR = 0.91f + k * 0.08f;
+                shockA = (1f - e) * 0.28f;
+                flareA = (1f - e) * 0.60f + 0.14f;
+                envA = 1f;
+            }
+            else if (u < 0.76f)
+            {
+                openEase = 1f + 0.022f * (float)Math.Sin(t * 2.0f);
+                diskOpen = 1f + 0.018f * (float)Math.Cos(t * 1.6f);
+                spinBoost = 1.0f;
+                flash = 0f;
+                shockR = 0f;
+                shockA = 0f;
+                flareA = 0.15f + 0.04f * (float)Math.Sin(t * 2.5f);
+                envA = 1f;
+            }
+            else
+            {
+                float k = (u - 0.76f) / 0.24f;
+                float impl = k * k;
+                openEase = Math.Max(0.02f, 1f - impl * 0.98f);
+                diskOpen = Math.Max(0.03f, 1f - impl * 0.96f);
+                spinBoost = 1.0f + impl * 4.5f;
+                flash = (float)Math.Sin(Math.Min(1f, k * 1.15f) * Math.PI) * 1.35f;
+                shockR = 0.06f + k * 0.88f;
+                shockA = (1f - k) * 0.90f * BhSmooth(0.12f, 0.38f, k);
+                flareA = (float)Math.Sin(k * Math.PI) * 1.05f;
+                envA = BhSmooth(1.0f, 0.70f, k);
+            }
+            if (envA < 0.015f) return;
+
+            if (_bhBmp == null) _bhBmp = new Bitmap(BhBufW, BhBufH, PixelFormat.Format32bppArgb);
+            if (_bhBuf == null) _bhBuf = new int[BhBufW * BhBufH];
+
+            float accR = isObsidian ? 0.96f : (accent.R / 255f);
+            float accG = isObsidian ? 0.68f : (accent.G / 255f);
+            float accB = isObsidian ? 0.34f : (accent.B / 255f);
+            float midR = 0.38f * 1.00f + 0.62f * accR;
+            float midG = 0.38f * 0.86f + 0.62f * accG;
+            float midB = 0.38f * 0.72f + 0.62f * accB;
+
+            // Update volumetric shader bitmap (always when drawing both alternating holes, ~1.5ms active!)
+            float aspectX = (float)BhBufW / BhBufH;
+            float rS = 0.24f * openEase;
+            float tilt = tiltSign * (-0.21f + 0.04f * (float)Math.Sin(t * 0.44f));
+            float ct = (float)Math.Cos(tilt), st = (float)Math.Sin(tilt);
+            float tEff = t * (0.88f + 0.32f * spinBoost);
+            float invW = 2.0f * aspectX / (BhBufW - 1);
+            float invH = 2.0f / (BhBufH - 1);
+            float shockInv = 1.0f / 0.042f;
+            float rSpan = 1.18f * diskOpen;
+            float invDiskVar = 1.0f / Math.Max(0.006f, 0.038f * diskOpen * diskOpen);
+            float invBridgeVar = 1.0f / Math.Max(0.0005f, 0.0022f * openEase);
+            float invPhotonW = 1.0f / Math.Max(0.011f, 0.017f * openEase);
+            float invPhotonGW = 1.0f / Math.Max(0.025f, 0.068f * openEase);
+            float invArchBase = 1.0f / Math.Max(0.025f, 0.068f * diskOpen);
+
+            // Soft circular blast shockwave uses true radial r (never squashed oval)
+            float shockRadTrue = shockR * 0.90f;
+
+            for (int iy = 0; iy < BhBufH; iy++)
+            {
+                float ny0 = iy * invH - 1f;
+                int rowOff = iy * BhBufW;
+                for (int ix = 0; ix < BhBufW; ix++)
+                {
+                    float nx0 = ix * invW - aspectX;
+                    float ex = nx0 / aspectX;
+                    float edgeNorm = (float)Math.Sqrt(ex * ex + ny0 * ny0);
+                    if (edgeNorm > 0.98f) { _bhBuf[rowOff + ix] = 0; continue; }
+
+                    float x = nx0 * ct - ny0 * st;
+                    float y = nx0 * st + ny0 * ct;
+                    float r = (float)Math.Sqrt(x * x + y * y) + 1e-5f;
+                    float invR = 1.0f / r;
+                    float edgeFade = BhSmooth(0.97f, 0.54f, edgeNorm);
+
+                    float doppler = 0.80f - 0.52f * (x / (r + 0.26f)) * tiltSign;
+                    if (doppler < 0.36f) doppler = 0.36f;
+                    else if (doppler > 1.38f) doppler = 1.38f;
+
+                    float shadow = BhSmooth(rS * 0.94f, rS * 1.02f, r);
+                    float drP = (r - rS * 1.012f) * invPhotonW;
+                    float photon = BhFastExpNeg(drP * drP) * 1.28f * openEase;
+                    float drPg = (r - rS * 1.06f) * invPhotonGW;
+                    float photonGlow = BhFastExpNeg(drPg * drPg) * 0.62f * openEase;
+
+                    float ang = (float)Math.Atan2(y, x);
+                    float absSin = Math.Abs(y * invR);
+                    float dLensOut = Math.Max(0f, r - rS * 1.01f) / Math.Max(0.04f, (0.14f + 0.14f * absSin) * diskOpen);
+                    float lensSheet = BhFastExpNeg(dLensOut * dLensOut * 1.15f) * shadow;
+                    float archR = rS * (1.16f + 0.12f * absSin);
+                    float dArch = (r - archR) * invArchBase;
+                    float archStream = 0.72f + 0.38f * (float)Math.Sin(ang * 3.0f - tEff * 2.8f * tiltSign + 0.5f * (float)Math.Cos(r * 12f));
+                    float arch = BhFastExpNeg(dArch * dArch) * (0.45f + 0.75f * absSin) * archStream * (y < 0f ? 1.18f : 0.85f) * diskOpen * shadow;
+                    float lensI = (lensSheet * (0.36f + 0.64f * absSin) * (y < 0f ? 1.15f : 0.82f) * 0.72f + arch * 0.78f) * diskOpen;
+
+                    float yAbs = Math.Abs(y);
+                    float diskH = (0.048f + 0.056f * Math.Min(1f, r / 1.1f)) * diskOpen;
+                    float dyDisk = yAbs / Math.Max(0.014f, diskH);
+                    float diskVertical = BhFastExpNeg(dyDisk * dyDisk * 1.25f);
+                    float diskInner = BhSmooth(rS * 0.96f, rS * 1.20f, r);
+                    float diskOuter = BhSmooth(rSpan, rSpan * 0.24f, r);
+                    float front = BhSmooth(-0.028f, 0.042f, y);
+
+                    float dEll = (float)Math.Sqrt(x * x + (y * 4.8f) * (y * 4.8f));
+                    float gas = BhGasFlow(dEll, ang, tEff, tiltSign);
+                    float frontBridge = BhFastExpNeg((y * y) * invBridgeVar) * BhSmooth(rS * 1.52f, rS * 0.52f, Math.Abs(x)) * front * 1.05f * diskOpen;
+                    float diskI = diskVertical * diskInner * diskOuter * gas * (front + (1f - front) * shadow) * 1.08f;
+                    float outerSheet = BhFastExpNeg((y * y) * invDiskVar) * BhSmooth(rSpan * 1.1f, rSpan * 0.20f, r) * BhSmooth(rS * 0.85f, rS * 1.4f, r) * 0.42f * (front * 0.7f + 0.3f * shadow);
+
+                    float flare = flareA > 0.01f ? BhFastExpNeg((y * y) / 0.0022f) * BhFastExpNeg((x * x) / 0.42f) * flareA * 1.05f : 0f;
+                    float shock = 0f;
+                    if (shockA > 0.01f)
+                    {
+                        float ds = (r - shockRadTrue) * shockInv;
+                        shock = BhFastExpNeg(ds * ds) * shockA * 0.96f;
+                    }
+                    float coreFlash = 0f;
+                    if (flash > 0.01f)
+                    {
+                        float df = r / (0.13f + flash * 0.14f);
+                        coreFlash = BhFastExpNeg(df * df * 1.5f) * flash * 1.45f;
+                    }
+
+                    float whiteCore = (photon * 1.25f + frontBridge * 1.15f + coreFlash * 1.45f + shock * 0.58f + flare * 0.90f) * doppler;
+                    float hotPlasma = (diskI * 1.05f + lensI * 1.02f + photonGlow * 0.92f) * doppler;
+                    float halo = (outerSheet + shock * 0.65f + flare * 0.52f) * (0.76f + 0.24f * doppler);
+
+                    float lum = whiteCore + hotPlasma * 0.86f + halo * 0.62f;
+                    float incand = BhSmooth(0.42f, 1.38f, lum);
+
+                    float cr = halo * accR * 0.96f + hotPlasma * midR + whiteCore;
+                    float cg = halo * accG * 0.90f + hotPlasma * midG + whiteCore * 0.97f;
+                    float cb = halo * accB * 0.95f + hotPlasma * midB + whiteCore * 0.98f;
+
+                    cr = cr * (1f - incand * 0.48f) + lum * (incand * 0.54f);
+                    cg = cg * (1f - incand * 0.48f) + lum * (incand * 0.51f);
+                    cb = cb * (1f - incand * 0.48f) + lum * (incand * 0.49f);
+
+                    cr = cr / (1f + cr * 0.62f) * 1.28f;
+                    cg = cg / (1f + cg * 0.62f) * 1.25f;
+                    cb = cb / (1f + cb * 0.62f) * 1.28f;
+
+                    float plasmaA = Clamp01(lum * 1.18f);
+                    float voidA = (1f - shadow) * (rS > 0.04f ? 0.98f : 0f);
+                    float a = (plasmaA > voidA ? plasmaA : voidA) * edgeFade * envA;
+
+                    float frontOcc = Math.Max(frontBridge, diskI * front * 0.85f);
+                    if (shadow < 0.5f && frontOcc < 0.35f && coreFlash < 0.1f)
+                    {
+                        float keep = BhSmooth(0f, 0.35f, frontOcc + coreFlash + photon * 0.45f);
+                        cr *= keep; cg *= keep; cb *= keep;
+                    }
+
+                    _bhBuf[rowOff + ix] = ((int)(Clamp01(a) * 255f) << 24) | ((int)(Clamp01(cr) * 255f) << 16) | ((int)(Clamp01(cg) * 255f) << 8) | (int)(Clamp01(cb) * 255f);
+                }
             }
 
+            BitmapData bd = _bhBmp.LockBits(new Rectangle(0, 0, BhBufW, BhBufH), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            System.Runtime.InteropServices.Marshal.Copy(_bhBuf, 0, bd.Scan0, _bhBuf.Length);
+            _bhBmp.UnlockBits(bd);
+
+            float drawW = halfW * 2f;
+            float drawH = drawW * BhBufH / BhBufW;
+            var prevInterp = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+            g.DrawImage(_bhBmp, bx - halfW, by - drawH * 0.5f, drawW, drawH);
             g.InterpolationMode = prevInterp;
-            g.Restore(st);
+
+            // Soft glowing plasma stardust motes orbiting tightly inside the accretion plane!
+            if (diskOpen > 0.25f)
+            {
+                GraphicsState stSave = g.Save();
+                g.TranslateTransform(bx, by);
+                g.RotateTransform(tiltSign * (-12f + 2.3f * (float)Math.Sin(t * 0.44f)));
+                Color warmSpark = Color.FromArgb(255, (int)(midR * 255f), (int)(midG * 255f), (int)(midB * 255f));
+                using (SolidBrush haloBr = new SolidBrush(warmSpark))
+                using (SolidBrush coreBr = new SolidBrush(Color.White))
+                {
+                    for (int p = 0; p < 18; p++)
+                    {
+                        float pPeriod = 2.4f + (p % 5) * 0.48f;
+                        float life = ((t + p * 0.37f) % pPeriod) / pPeriod;
+                        float invL = 1f - life;
+                        float radX = (halfW * 0.80f * diskOpen) * (0.28f + 0.72f * invL);
+                        float radY = (drawH * 0.16f * diskOpen) * (0.35f + 0.65f * invL);
+                        float angP = p * 1.19f + life * (6.2f + spinBoost * 1.4f) * tiltSign;
+                        float px1 = (float)Math.Cos(angP) * radX;
+                        float py1 = (float)Math.Sin(angP) * radY;
+                        // Subtle behind-horizon occlusion so sparks pass realistically around the black void
+                        if (Math.Sin(angP) < -0.1f && Math.Abs(px1) < halfW * 0.22f * openEase) continue;
+                        float sEnv = (float)Math.Sin(life * Math.PI) * envA;
+                        int ea = (int)(sEnv * 195f);
+                        if (ea < 8) continue;
+                        float rDot = (p % 4 == 0) ? 1.15f : 0.78f;
+                        float rHalo = rDot * 2.6f;
+                        haloBr.Color = Color.FromArgb((int)(ea * 0.34f), warmSpark);
+                        coreBr.Color = Color.FromArgb(ea, (p % 2 == 0) ? Color.White : warmSpark);
+                        g.FillEllipse(haloBr, px1 - rHalo, py1 - rHalo, rHalo * 2f, rHalo * 2f);
+                        g.FillEllipse(coreBr, px1 - rDot, py1 - rDot, rDot * 2f, rDot * 2f);
+                    }
+                }
+                g.Restore(stSave);
+            }
+            _bhLastRenderT = t;
         }
 
         private void DrawStartupIntroOverlay(Graphics g, Color accent)
@@ -6918,7 +7149,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.5.0)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.5.1)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -6987,7 +7218,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.5.0";
+            const string currentVersion = "1.5.1";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
@@ -7103,7 +7334,7 @@ namespace FrostEyePlayer
                 if (_renderer != null) { _renderer.Dispose(); }
                 if (_auraBmp != null) { _auraBmp.Dispose(); _auraBmp = null; }
             if (_panelCacheBmp != null) { _panelCacheBmp.Dispose(); _panelCacheBmp = null; }
-            if (_blackHoleBmp != null) { _blackHoleBmp.Dispose(); _blackHoleBmp = null; }
+            if (_bhBmp != null) { _bhBmp.Dispose(); _bhBmp = null; }
                 if (_auraImgAttr != null) { _auraImgAttr.Dispose(); _auraImgAttr = null; }
                 if (_trackContextMenu != null) { _trackContextMenu.Dispose(); }
                 if (_devicePickerMenu != null) { _devicePickerMenu.Dispose(); }

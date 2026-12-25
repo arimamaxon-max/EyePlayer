@@ -37,15 +37,11 @@ if (Test-Path $LogoPath) {
 }
 $HandLeftPath = Join-Path $Root "src\hand_left.png"
 $HandRightPath = Join-Path $Root "src\hand_right.png"
-$BlackHolePath = Join-Path $Root "src\black_hole.png"
 if (Test-Path $HandLeftPath) {
     $ArgsList += "/resource:$HandLeftPath,FrostEyePlayer.hand_left.png"
 }
 if (Test-Path $HandRightPath) {
     $ArgsList += "/resource:$HandRightPath,FrostEyePlayer.hand_right.png"
-}
-if (Test-Path $BlackHolePath) {
-    $ArgsList += "/resource:$BlackHolePath,FrostEyePlayer.black_hole.png"
 }
 
 $WinRtRefs = @(
