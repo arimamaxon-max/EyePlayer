@@ -39,7 +39,10 @@ namespace FrostEyePlayer
         Clock = 30,
         Lyrics = 31,
         Download = 32,
-        Headphones = 33
+        Headphones = 33,
+        Heart = 34,
+        ChevronRight = 35,
+        MusicNote = 36
     }
 
     public static class VectorIcons
@@ -412,6 +415,34 @@ namespace FrostEyePlayer
                             g.DrawArc(pen, cx - r * 0.78f, cy - r * 0.82f, r * 1.56f, r * 1.48f, 180, 180);
                             g.DrawRectangle(pen, cx - r * 0.86f, cy - r * 0.08f, r * 0.36f, r * 0.82f);
                             g.DrawRectangle(pen, cx + r * 0.50f, cy - r * 0.08f, r * 0.36f, r * 0.82f);
+                            break;
+                        }
+                    case VectorIconType.Heart:
+                        {
+                            using (GraphicsPath hp = new GraphicsPath())
+                            {
+                                float w = r * 1.02f;
+                                float top = cy - r * 0.28f;
+                                hp.AddBezier(cx, cy + r * 0.82f, cx - w * 1.18f, cy + r * 0.16f, cx - w * 1.04f, top - r * 0.66f, cx, top - r * 0.08f);
+                                hp.AddBezier(cx, top - r * 0.08f, cx + w * 1.04f, top - r * 0.66f, cx + w * 1.18f, cy + r * 0.16f, cx, cy + r * 0.82f);
+                                hp.CloseFigure();
+                                g.DrawPath(pen, hp);
+                            }
+                            break;
+                        }
+                    case VectorIconType.ChevronRight:
+                        {
+                            g.DrawLine(pen, cx - r * 0.28f, cy - r * 0.64f, cx + r * 0.38f, cy);
+                            g.DrawLine(pen, cx + r * 0.38f, cy, cx - r * 0.28f, cy + r * 0.64f);
+                            break;
+                        }
+                    case VectorIconType.MusicNote:
+                        {
+                            g.FillEllipse(brush, cx - r * 0.82f, cy + r * 0.22f, r * 0.62f, r * 0.50f);
+                            g.FillEllipse(brush, cx + r * 0.14f, cy + r * 0.06f, r * 0.62f, r * 0.50f);
+                            g.DrawLine(pen, cx - r * 0.24f, cy + r * 0.44f, cx - r * 0.24f, cy - r * 0.68f);
+                            g.DrawLine(pen, cx + r * 0.72f, cy + r * 0.28f, cx + r * 0.72f, cy - r * 0.84f);
+                            g.DrawLine(pen, cx - r * 0.24f, cy - r * 0.68f, cx + r * 0.72f, cy - r * 0.84f);
                             break;
                         }
                 }
