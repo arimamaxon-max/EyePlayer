@@ -43,9 +43,9 @@ if (Test-Path $HandLeftPath) {
 if (Test-Path $HandRightPath) {
     $ArgsList += "/resource:$HandRightPath,FrostEyePlayer.hand_right.png"
 }
-$ForestPath = Join-Path $Root "src\night_forest.jpg"
-if (Test-Path $ForestPath) {
-    $ArgsList += "/resource:$ForestPath,FrostEyePlayer.night_forest.jpg"
+$StormPath = Join-Path $Root "src\winter_storm.bin"
+if (Test-Path $StormPath) {
+    $ArgsList += "/resource:$StormPath,FrostEyePlayer.winter_storm.bin"
 }
 
 $WinRtRefs = @(
