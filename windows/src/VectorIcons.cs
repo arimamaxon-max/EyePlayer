@@ -42,7 +42,9 @@ namespace FrostEyePlayer
         Headphones = 33,
         Heart = 34,
         ChevronRight = 35,
-        MusicNote = 36
+        MusicNote = 36,
+        Maximize = 37,
+        Restore = 38
     }
 
     public static class VectorIcons
@@ -276,6 +278,20 @@ namespace FrostEyePlayer
                     case VectorIconType.Minimize:
                         {
                             g.DrawLine(pen, cx - r * 0.72f, cy + r * 0.25f, cx + r * 0.72f, cy + r * 0.25f);
+                            break;
+                        }
+                    case VectorIconType.Maximize:
+                        {
+                            float s = r * 0.64f;
+                            g.DrawRectangle(pen, cx - s, cy - s, s * 2f, s * 2f);
+                            break;
+                        }
+                    case VectorIconType.Restore:
+                        {
+                            float s = r * 0.50f;
+                            g.DrawRectangle(pen, cx - s - r * 0.14f, cy - s + r * 0.14f, s * 2f, s * 2f);
+                            g.DrawLine(pen, cx - s + r * 0.14f, cy - s - r * 0.14f, cx + s + r * 0.14f, cy - s - r * 0.14f);
+                            g.DrawLine(pen, cx + s + r * 0.14f, cy - s - r * 0.14f, cx + s + r * 0.14f, cy + s - r * 0.14f);
                             break;
                         }
                     case VectorIconType.Tray:

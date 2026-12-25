@@ -64,6 +64,7 @@ namespace FrostEyePlayer
         private long _pendingSinceMs = 0;
         private bool _timerPeriodActive = false;
         private int _monitorRefreshHz = 60;
+        private string _lastMonitorDevice = null;
 
         public int MonitorRefreshHz
         {
@@ -94,6 +95,11 @@ namespace FrostEyePlayer
                         devName = scr.DeviceName;
                     }
                 }
+                if (devName != null && string.Equals(devName, _lastMonitorDevice, StringComparison.Ordinal) && _monitorRefreshHz >= 60)
+                {
+                    return;
+                }
+                _lastMonitorDevice = devName;
                 DEVMODE dm = new DEVMODE();
                 dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
                 if (EnumDisplaySettings(devName, -1, ref dm) && dm.dmDisplayFrequency >= 60 && dm.dmDisplayFrequency <= 360)
