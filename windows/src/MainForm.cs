@@ -170,7 +170,13 @@ namespace FrostEyePlayer
         private int _panelCoverRev = 0;
         private Bitmap _solarCacheBmp;
         private long _solarCacheKey = -1;
-        private Bitmap _forestRawBmp;
+        private byte[][] _armaRawJpegs;
+        private int _armaRawW = 1040;
+        private int _armaRawH = 534;
+        private volatile int[][] _armaDecodedFrames;
+        private long _armaDecodeKey = -1;
+        private int _armaDecodeGen = 0;
+        private float _armaVideoTime = 0f;
         private int[] _forestBgPixels;
         private long _forestBgKey = -1;
         private float _listRevealAmt = 1f;
@@ -641,9 +647,27 @@ namespace FrostEyePlayer
                 {
                     if (hr != null) { using (Image raw = Image.FromStream(hr)) { _handRightBmp = new Bitmap(raw); } }
                 }
-                using (System.IO.Stream nf = asm.GetManifestResourceStream("FrostEyePlayer.night_forest.jpg"))
+                using (System.IO.Stream ab = asm.GetManifestResourceStream("FrostEyePlayer.arma_loop.bin"))
                 {
-                    if (nf != null) { using (Image raw = Image.FromStream(nf)) { _forestRawBmp = new Bitmap(raw); } }
+                    if (ab != null)
+                    {
+                        using (System.IO.BinaryReader br = new System.IO.BinaryReader(ab))
+                        {
+                            int cnt = br.ReadInt32();
+                            _armaRawW = br.ReadInt32();
+                            _armaRawH = br.ReadInt32();
+                            if (cnt > 0 && cnt < 200)
+                            {
+                                byte[][] arr = new byte[cnt][];
+                                for (int i = 0; i < cnt; i++)
+                                {
+                                    int len = br.ReadInt32();
+                                    arr[i] = br.ReadBytes(len);
+                                }
+                                _armaRawJpegs = arr;
+                            }
+                        }
+                    }
                 }
             }
             catch { }
@@ -1587,92 +1611,122 @@ namespace FrostEyePlayer
 
         private void EnsureForestBackdrop(int w, int h, string theme, Color accent)
         {
-            if (_forestRawBmp == null || w <= 0 || h <= 0) return;
+            byte[][] rawFrames = _armaRawJpegs;
+            if (rawFrames == null || rawFrames.Length == 0 || w <= 0 || h <= 0) return;
+
             long key = unchecked(((long)w * 73856093L) ^ ((long)h * 19349663L) ^ ((theme ?? "").GetHashCode()) ^ (theme == "chameleon" ? accent.ToArgb() : 0));
-            if (_forestBgPixels != null && _forestBgPixels.Length == w * h && _forestBgKey == key) return;
-            _forestBgKey = key;
-
-            using (Bitmap scaled = new Bitmap(w, h, PixelFormat.Format32bppRgb))
-            using (Graphics sg = Graphics.FromImage(scaled))
+            if (_armaDecodeKey != key)
             {
-                sg.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                sg.SmoothingMode = SmoothingMode.HighSpeed;
-                float srcAspect = (float)_forestRawBmp.Width / Math.Max(1, _forestRawBmp.Height);
-                float dstAspect = (float)w / Math.Max(1, h);
-                RectangleF srcRect;
-                if (dstAspect > srcAspect)
-                {
-                    float sh = _forestRawBmp.Width / dstAspect;
-                    float sy = (_forestRawBmp.Height - sh) * 0.42f;
-                    srcRect = new RectangleF(0f, Math.Max(0f, sy), _forestRawBmp.Width, sh);
-                }
-                else
-                {
-                    float sw = _forestRawBmp.Height * dstAspect;
-                    // Shift crop slightly left so the dipping treeline clearing sits cleanly behind the right eye stage!
-                    float sx = (_forestRawBmp.Width - sw) * 0.62f;
-                    srcRect = new RectangleF(Math.Max(0f, sx), 0f, sw, _forestRawBmp.Height);
-                }
-                sg.DrawImage(_forestRawBmp, new RectangleF(0f, 0f, w, h), srcRect, GraphicsUnit.Pixel);
+                _armaDecodeKey = key;
+                int myGen = System.Threading.Interlocked.Increment(ref _armaDecodeGen);
+                string themeCopy = theme ?? "frost";
+                Color accCopy = accent;
+                int rawLen = rawFrames.Length;
 
-                int count = w * h;
-                if (_forestBgPixels == null || _forestBgPixels.Length != count) _forestBgPixels = new int[count];
-                BitmapData bd = scaled.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-                try { Marshal.Copy(bd.Scan0, _forestBgPixels, 0, count); }
-                finally { scaled.UnlockBits(bd); }
-
-                bool isObs = string.Equals(theme, "obsidian", StringComparison.OrdinalIgnoreCase);
-                bool isCrim = string.Equals(theme, "crimson", StringComparison.OrdinalIgnoreCase);
-                bool isCham = string.Equals(theme, "chameleon", StringComparison.OrdinalIgnoreCase);
-                float aR = accent.R / 255f, aG = accent.G / 255f, aB = accent.B / 255f;
-
-                for (int y = 0; y < h; y++)
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate
                 {
-                    float ny = y / (float)Math.Max(1, h - 1);
-                    // Gentle moonlight darkening over bottom dock and top edges so UI stays crisp
-                    float vShade = 0.88f - 0.16f * (ny > 0.72f ? (ny - 0.72f) / 0.28f : 0f);
-                    int rowOff = y * w;
-                    for (int x = 0; x < w; x++)
+                    int[][] outFrames = new int[rawLen][];
+                    bool isObs = string.Equals(themeCopy, "obsidian", StringComparison.OrdinalIgnoreCase);
+                    bool isCrim = string.Equals(themeCopy, "crimson", StringComparison.OrdinalIgnoreCase);
+                    bool isCham = string.Equals(themeCopy, "chameleon", StringComparison.OrdinalIgnoreCase);
+                    float aR = accCopy.R / 255f, aG = accCopy.G / 255f, aB = accCopy.B / 255f;
+
+                    for (int idx = 0; idx < rawLen; idx++)
                     {
-                        int px = _forestBgPixels[rowOff + x];
-                        int r = (px >> 16) & 0xFF;
-                        int g = (px >> 8) & 0xFF;
-                        int b = px & 0xFF;
-                        float fr, fg, fb;
-                        if (isObs)
+                        if (myGen != _armaDecodeGen || IsDisposed) return;
+                        try
                         {
-                            float lum = (r * 0.28f + g * 0.56f + b * 0.16f) * vShade * 0.86f;
-                            fr = lum * 0.94f; fg = lum * 0.96f; fb = lum * 1.02f;
+                            using (System.IO.MemoryStream ms = new System.IO.MemoryStream(rawFrames[idx]))
+                            using (Image img = Image.FromStream(ms))
+                            using (Bitmap scaled = new Bitmap(w, h, PixelFormat.Format32bppRgb))
+                            using (Graphics sg = Graphics.FromImage(scaled))
+                            {
+                                sg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                                sg.SmoothingMode = SmoothingMode.HighSpeed;
+                                float srcAspect = (float)img.Width / Math.Max(1, img.Height);
+                                float dstAspect = (float)w / Math.Max(1, h);
+                                RectangleF srcRect;
+                                if (dstAspect > srcAspect)
+                                {
+                                    float sh = img.Width / dstAspect;
+                                    float sy = (img.Height - sh) * 0.45f;
+                                    srcRect = new RectangleF(0f, Math.Max(0f, sy), img.Width, sh);
+                                }
+                                else
+                                {
+                                    float sw = img.Height * dstAspect;
+                                    float sx = (img.Width - sw) * 0.50f;
+                                    srcRect = new RectangleF(Math.Max(0f, sx), 0f, sw, img.Height);
+                                }
+                                sg.DrawImage(img, new RectangleF(0f, 0f, w, h), srcRect, GraphicsUnit.Pixel);
+
+                                int count = w * h;
+                                int[] pxBuf = new int[count];
+                                BitmapData bd = scaled.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+                                try { Marshal.Copy(bd.Scan0, pxBuf, 0, count); }
+                                finally { scaled.UnlockBits(bd); }
+
+                                for (int y = 0; y < h; y++)
+                                {
+                                    float ny = y / (float)Math.Max(1, h - 1);
+                                    float vShade = 1.05f - 0.14f * (ny > 0.72f ? (ny - 0.72f) / 0.28f : 0f);
+                                    int rowOff = y * w;
+                                    for (int x = 0; x < w; x++)
+                                    {
+                                        int px = pxBuf[rowOff + x];
+                                        int r = (px >> 16) & 0xFF;
+                                        int g = (px >> 8) & 0xFF;
+                                        int b = px & 0xFF;
+                                        float fr, fg, fb;
+                                        if (isObs)
+                                        {
+                                            float lum = (r * 0.28f + g * 0.56f + b * 0.16f) * vShade * 0.94f;
+                                            fr = lum * 0.96f; fg = lum * 0.97f; fb = lum * 1.01f;
+                                        }
+                                        else if (isCrim)
+                                        {
+                                            float lum = (r * 0.30f + g * 0.50f + b * 0.20f) * vShade;
+                                            fr = lum * 1.24f + 8f * (1f - ny * 0.5f);
+                                            fg = lum * 0.60f;
+                                            fb = lum * 0.72f + 4f;
+                                        }
+                                        else if (isCham)
+                                        {
+                                            float lum = (r * 0.30f + g * 0.50f + b * 0.20f) * vShade;
+                                            fr = r * 0.52f * vShade + lum * aR * 0.68f;
+                                            fg = g * 0.52f * vShade + lum * aG * 0.68f;
+                                            fb = b * 0.52f * vShade + lum * aB * 0.68f;
+                                        }
+                                        else
+                                        {
+                                            // Pure authentic Arma Reforger arctic midnight navy!
+                                            fr = r * 0.96f * vShade;
+                                            fg = g * 1.00f * vShade;
+                                            fb = b * 1.08f * vShade;
+                                        }
+                                        int ir = fr < 0f ? 0 : (fr > 255f ? 255 : (int)fr);
+                                        int ig = fg < 0f ? 0 : (fg > 255f ? 255 : (int)fg);
+                                        int ib = fb < 0f ? 0 : (fb > 255f ? 255 : (int)fb);
+                                        pxBuf[rowOff + x] = unchecked((int)0xFF000000) | (ir << 16) | (ig << 8) | ib;
+                                    }
+                                }
+                                outFrames[idx] = pxBuf;
+                                // Publish frame 0 immediately so the real forest appears on the very first frame!
+                                if (idx == 0 && myGen == _armaDecodeGen)
+                                {
+                                    _forestBgPixels = pxBuf;
+                                    _forestBgKey = key;
+                                }
+                            }
                         }
-                        else if (isCrim)
-                        {
-                            float lum = (r * 0.30f + g * 0.50f + b * 0.20f) * vShade;
-                            fr = lum * 1.18f + 10f * (1f - ny * 0.5f);
-                            fg = lum * 0.62f;
-                            fb = lum * 0.72f + 4f;
-                        }
-                        else if (isCham)
-                        {
-                            float lum = (r * 0.30f + g * 0.50f + b * 0.20f) * vShade;
-                            fr = r * 0.50f * vShade + lum * aR * 0.68f;
-                            fg = g * 0.50f * vShade + lum * aG * 0.68f;
-                            fb = b * 0.50f * vShade + lum * aB * 0.68f;
-                        }
-                        else
-                        {
-                            // Frost: pure cinematic arctic midnight navy moonlight!
-                            fr = r * 0.88f * vShade;
-                            fg = g * 0.94f * vShade;
-                            fb = b * 1.04f * vShade;
-                        }
-                        int ir = fr < 0f ? 0 : (fr > 255f ? 255 : (int)fr);
-                        int ig = fg < 0f ? 0 : (fg > 255f ? 255 : (int)fg);
-                        int ib = fb < 0f ? 0 : (fb > 255f ? 255 : (int)fb);
-                        _forestBgPixels[rowOff + x] = unchecked((int)0xFF000000) | (ir << 16) | (ig << 8) | ib;
+                        catch { }
                     }
-                }
+                    if (myGen == _armaDecodeGen)
+                    {
+                        _armaDecodedFrames = outFrames;
+                    }
+                });
             }
-            _renderer.SetBackdrop(w, h, _forestBgPixels);
         }
 
         private void RenderBackgroundFrame(float dt)
@@ -1681,6 +1735,28 @@ namespace FrostEyePlayer
             int h = Math.Max(64, ClientSize.Height);
             Color accent = _settings.Theme == "chameleon" ? _adaptive : FrostPalette.Accent(_settings.Theme);
             EnsureForestBackdrop(w, h, _settings.Theme, accent);
+
+            // Real HUD-free Arma Reforger video ping-pong playback (18 fps -> ~2.9s seamless infinite loop!)
+            int[][] frames = _armaDecodedFrames;
+            if (frames != null && frames.Length > 1 && frames[0] != null && frames[0].Length == w * h)
+            {
+                _armaVideoTime += dt;
+                int n = frames.Length;
+                int cycle = n * 2 - 2; // ping-pong: 0..n-1..1
+                int step = ((int)(_armaVideoTime * 18f)) % cycle;
+                int fi = step < n ? step : (cycle - step);
+                int[] curPx = frames[fi];
+                if (curPx != null && curPx.Length == w * h)
+                {
+                    _forestBgPixels = curPx;
+                    _renderer.SetBackdrop(w, h, curPx);
+                }
+            }
+            else if (_forestBgPixels != null && _forestBgPixels.Length == w * h)
+            {
+                _renderer.SetBackdrop(w, h, _forestBgPixels);
+            }
+
             float eyeCenterX = Lerp(0.50f, 0.70f, _panelOpenAmt * _panelIntro);
             float eyeCenterY = 0.355f;
             float energy = (_isPlaying && !_isPaused) ? Clamp01(_audioMeter.Level * 0.75f + _audioMeter.BassPulse * 0.55f) : 0.0f;
@@ -7290,7 +7366,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.5.5)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.5.6)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -7359,7 +7435,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.5.5";
+            const string currentVersion = "1.5.6";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())
@@ -7476,7 +7552,7 @@ namespace FrostEyePlayer
                 if (_auraBmp != null) { _auraBmp.Dispose(); _auraBmp = null; }
             if (_panelCacheBmp != null) { _panelCacheBmp.Dispose(); _panelCacheBmp = null; }
             if (_solarCacheBmp != null) { _solarCacheBmp.Dispose(); _solarCacheBmp = null; }
-            if (_forestRawBmp != null) { _forestRawBmp.Dispose(); _forestRawBmp = null; }
+            _armaDecodedFrames = null;
                 if (_auraImgAttr != null) { _auraImgAttr.Dispose(); _auraImgAttr = null; }
                 if (_trackContextMenu != null) { _trackContextMenu.Dispose(); }
                 if (_devicePickerMenu != null) { _devicePickerMenu.Dispose(); }

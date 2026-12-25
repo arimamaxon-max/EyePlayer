@@ -76,7 +76,6 @@ namespace FrostEyePlayer
         private int[] _backdropPixels;
         private int _backdropW;
         private int _backdropH;
-        private readonly float[] _windStrips = new float[33];
 
         public void SetBackdrop(int width, int height, int[] pixels)
         {
@@ -93,77 +92,6 @@ namespace FrostEyePlayer
                 _backdropH = 0;
             }
         }
-
-        private static float SmoothStepW(float e0, float e1, float x)
-        {
-            float v = (x - e0) / (e1 - e0);
-            if (v < 0f) return 0f;
-            if (v > 1f) return 1f;
-            return v * v * (3f - 2f * v);
-        }
-
-        // Real-time Wallpaper-Engine sub-pixel bilinear wind displacement across the real photorealistic spruce forest!
-        private void CopyBackdropWithWindSway(int[] src, int[] dst, int w, int h, float t, float gustMul)
-        {
-            int yTop = (int)(h * 0.34f);
-            int yBot = (int)(h * 0.82f);
-            if (yTop < 0) yTop = 0;
-            if (yBot > h) yBot = h;
-            Buffer.BlockCopy(src, 0, dst, 0, yTop * w * 4);
-            Buffer.BlockCopy(src, yBot * w * 4, dst, yBot * w * 4, (h - yBot) * w * 4);
-
-            const int strips = 16;
-            for (int s = 0; s <= strips; s++)
-            {
-                float sx = (float)s / strips;
-                // Travelling left-to-right wind wave + subtle high-frequency branch flutter!
-                _windStrips[s] = ((float)Math.Sin(t * 1.12f - sx * 4.8f) * 0.62f
-                                + (float)Math.Sin(t * 2.45f - sx * 8.4f + 1.3f) * 0.28f
-                                + (float)Math.Sin(t * 4.10f - sx * 13.0f) * 0.10f) * gustMul;
-            }
-
-            // Precompute per-column fixed-point gust shift (zero float math inside row*col loop -> ~4x faster!)
-            int[] colGust = _windColGust;
-            if (colGust == null || colGust.Length != w)
-            {
-                colGust = new int[w];
-                _windColGust = colGust;
-            }
-            float invW = (float)strips / Math.Max(1, w);
-            for (int x = 0; x < w; x++)
-            {
-                float fx = x * invW;
-                int s0 = (int)fx;
-                if (s0 >= strips) s0 = strips - 1;
-                float g = _windStrips[s0] + (_windStrips[s0 + 1] - _windStrips[s0]) * (fx - s0);
-                colGust[x] = (int)(g * 256f);
-            }
-
-            float invH = 1f / Math.Max(1, h);
-            int wMax = w - 1;
-
-            for (int y = yTop; y < yBot; y++)
-            {
-                float ny = y * invH;
-                float fromRoots = SmoothStepW(0.82f, 0.56f, ny);
-                float intoSky = SmoothStepW(0.34f, 0.48f, ny);
-                int ampInt = (int)(fromRoots * intoSky * 11.5f);
-                int rowOff = y * w;
-                if (ampInt == 0)
-                {
-                    Buffer.BlockCopy(src, rowOff * 4, dst, rowOff * 4, w * 4);
-                    continue;
-                }
-                for (int x = 0; x < w; x++)
-                {
-                    int sx = x - ((colGust[x] * ampInt) >> 8);
-                    if (sx < 0) sx = 0;
-                    else if (sx > wMax) sx = wMax;
-                    dst[rowOff + x] = src[rowOff + sx];
-                }
-            }
-        }
-        private int[] _windColGust;
 
         public AsciiEyeRenderer()
         {
@@ -236,7 +164,7 @@ namespace FrostEyePlayer
             int totalPixels = _bufWidth * _bufHeight;
             if (_backdropPixels != null && _backdropW == _bufWidth && _backdropH == _bufHeight)
             {
-                CopyBackdropWithWindSway(_backdropPixels, _pixelBuffer, _bufWidth, _bufHeight, _time, isPlaying ? (1.0f + audioEnergy * 0.85f) : 0.78f);
+                Buffer.BlockCopy(_backdropPixels, 0, _pixelBuffer, 0, totalPixels * 4);
             }
             else
             {

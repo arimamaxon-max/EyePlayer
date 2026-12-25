@@ -1167,6 +1167,50 @@ private fun CosmicCornerBackdrop(
 }
 
 @Composable
+private fun ArmaForestVideoBackdrop(
+    alpha: Float = 0.85f,
+    modifier: Modifier = Modifier
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { ctx ->
+            android.view.TextureView(ctx).apply {
+                isOpaque = false
+                this.alpha = alpha
+                var mp: android.media.MediaPlayer? = null
+                surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                        try {
+                            val afd = context.resources.openRawResourceFd(R.raw.arma_forest_loop) ?: return
+                            val player = android.media.MediaPlayer()
+                            mp = player
+                            player.setSurface(android.view.Surface(surface))
+                            player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                            afd.close()
+                            player.setVolume(0f, 0f)
+                            player.isLooping = true
+                            player.setVideoScalingMode(android.media.MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
+                            player.setOnPreparedListener { p ->
+                                try { p.start() } catch (_: Exception) {}
+                            }
+                            player.prepareAsync()
+                        } catch (_: Exception) {}
+                    }
+                    override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {}
+                    override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean {
+                        try { mp?.stop(); mp?.release() } catch (_: Exception) {}
+                        mp = null
+                        return true
+                    }
+                    override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) {}
+                }
+            }
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
 private fun EyeOnlyFullscreenStage(
     state: FrostUiState,
     palette: FrostPalette,
@@ -1228,27 +1272,7 @@ private fun EyeOnlyFullscreenStage(
                 canvas.restore()
             }
         }
-        val swayInf = rememberInfiniteTransition(label = "forestSway")
-        val forestSway by swayInf.animateFloat(
-            initialValue = -1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "swayX"
-        )
-        Image(
-            painter = painterResource(id = R.drawable.night_forest),
-            contentDescription = null,
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            alpha = 0.72f,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = 1.06f
-                    scaleY = 1.04f
-                    translationX = forestSway * 10f
-                    rotationZ = forestSway * 0.55f
-                }
-        )
+        ArmaForestVideoBackdrop(alpha = 0.84f, modifier = Modifier.fillMaxSize())
         Box(
             Modifier
                 .fillMaxSize()
@@ -1340,28 +1364,8 @@ private fun PlayerEyeStage(
         )
         Box(Modifier.weight(1f).fillMaxWidth().background(Brush.radialGradient(
             listOf(palette.accent.copy(alpha = if (state.isPlaying) auraAlpha else 0.14f), Color.Transparent)))) {
-            // Photorealistic starry snowy forest backdrop with live wind sway + looping snowfall!
-            val swayInf = rememberInfiniteTransition(label = "stageForestSway")
-            val stageSway by swayInf.animateFloat(
-                initialValue = -1f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(4400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                label = "stageSwayX"
-            )
-            Image(
-                painter = painterResource(id = R.drawable.night_forest),
-                contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                alpha = 0.78f,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.06f
-                        scaleY = 1.04f
-                        translationX = stageSway * 9f
-                        rotationZ = stageSway * 0.48f
-                    }
-            )
+            // Real HUD-free looping Arma Reforger winter forest video!
+            ArmaForestVideoBackdrop(alpha = 0.88f, modifier = Modifier.fillMaxSize())
             Box(
                 Modifier
                     .fillMaxSize()
