@@ -65,7 +65,7 @@ namespace FrostEyePlayer
             handler.AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate;
             _http = new HttpClient(handler);
             _http.Timeout = TimeSpan.FromSeconds(10);
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd("EyePlayer/1.5.4 (https://github.com/arimamaxon-max/EyePlayer)");
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("EyePlayer/1.5.5 (https://github.com/arimamaxon-max/EyePlayer)");
         }
 
         public static void CleanTrackMeta(string rawTitle, string rawAuthor, out string cleanTitle, out string cleanArtist)

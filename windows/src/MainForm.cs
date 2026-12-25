@@ -1952,17 +1952,50 @@ namespace FrostEyePlayer
             // Ultra-fast 1:1 native premultiplied blit (~0.4ms -> LOCKED 165 Hz!)
             g.DrawImageUnscaled(_solarCacheBmp, 0, 0);
 
-            // 2. Live seamless 3-layer falling winter snowfall + twinkling upper sky stars (165 Hz smooth loop!)
-            float windShift = active ? (18f + _audioMeter.BassPulse * 24f) : 14f;
+            // 2. Live drifting winter ground-mist veils + 3-layer wind-gusting snowfall + slanted snowdrift streaks!
+            float windGust = 0.72f + 0.38f * (float)Math.Sin(t * 0.85f) + (active ? _audioMeter.BassPulse * 0.55f : 0f);
+            float windShift = 28f * windGust;
+            // Subtle sweeping translucent mist clouds hugging the snowy clearing & tree roots
+            using (LinearGradientBrush mistBr = new LinearGradientBrush(
+                new Rectangle(stX, (int)(h * 0.62f), stW, (int)(h * 0.24f)),
+                Color.FromArgb(0, sunCore), Color.FromArgb(0, sunCore), LinearGradientMode.Horizontal))
+            {
+                for (int m = 0; m < 2; m++)
+                {
+                    float mSpeed = m == 0 ? 0.045f : 0.082f;
+                    float mFrac = ((t * mSpeed + m * 0.52f) % 1.4f) - 0.2f;
+                    float mx = stX + mFrac * stW;
+                    float mW = stW * (m == 0 ? 0.75f : 0.58f);
+                    float my = h * (m == 0 ? 0.70f : 0.76f);
+                    float mH = h * (m == 0 ? 0.14f : 0.10f);
+                    int mA = (int)((m == 0 ? 22 : 16) * (0.75f + 0.25f * (float)Math.Sin(t * 0.6f + m * 2f)));
+                    RectangleF mr = new RectangleF(mx - mW * 0.5f, my - mH * 0.5f, mW, mH);
+                    if (mr.Right < stX || mr.Left > stX + stW) continue;
+                    using (GraphicsPath mp = new GraphicsPath())
+                    {
+                        mp.AddEllipse(mr);
+                        using (PathGradientBrush mb = new PathGradientBrush(mp))
+                        {
+                            mb.CenterColor = Color.FromArgb(mA, isCrimson ? sunCore : Color.FromArgb(255, 200, 222, 246));
+                            mb.SurroundColors = new Color[] { Color.FromArgb(0, sunRim) };
+                            g.FillEllipse(mb, mr);
+                        }
+                    }
+                }
+            }
+
             using (SolidBrush haloB = new SolidBrush(Color.White))
             using (SolidBrush coreB = new SolidBrush(Color.White))
+            using (Pen windPen = new Pen(Color.White, 1.0f))
             {
+                windPen.StartCap = LineCap.Round;
+                windPen.EndCap = LineCap.Round;
                 // Subtle twinkling stars tucked naturally in upper starry sky above treeline
                 for (int s = 0; s < 18; s++)
                 {
                     float seed = s * 1.6180339f + 2.3f;
                     float sx = stX + ((seed * 347.3f) % 1f) * stW;
-                    float sy = ((seed * 521.7f) % 0.52f) * h;
+                    float sy = ((seed * 521.7f) % 0.44f) * h;
                     float tw = 0.5f + 0.5f * (float)Math.Sin(t * (1.0f + (s % 4) * 0.35f) + seed * 8f);
                     int sa = Math.Max(0, Math.Min(255, (int)(tw * (active ? 115 : 85))));
                     if (sa < 4) continue;
@@ -1971,22 +2004,22 @@ namespace FrostEyePlayer
                     g.FillEllipse(coreB, sx - sr, sy - sr, sr * 2f, sr * 2f);
                 }
 
-                // 3-layer infinite falling snow across entire stage with soft sinusoidal wind sway
-                for (int i = 0; i < 64; i++)
+                // 3-layer infinite wind-blown snowfall across entire stage with smooth travelling gusts
+                for (int i = 0; i < 68; i++)
                 {
                     float seed = i * 1.6180339f;
                     int layer = i % 3; // 0=far misty, 1=mid crisp, 2=close soft bokeh
-                    float fallSpeed = layer == 0 ? 0.042f : (layer == 1 ? 0.088f : 0.142f);
+                    float fallSpeed = layer == 0 ? 0.048f : (layer == 1 ? 0.098f : 0.162f);
                     float yBase = (seed * 619.7f) % 1f;
                     float xBase = (seed * 347.3f) % 1f;
                     float yFrac = (yBase + t * fallSpeed) % 1f;
-                    float sway = (float)Math.Sin(t * (0.7f + layer * 0.35f) + seed * 9.0f) * (layer == 2 ? 22f : 12f);
-                    float driftX = (t * (windShift * (0.35f + layer * 0.45f))) % (stW + 60f);
-                    float px = stX + (((xBase * (stW + 60f) + driftX + sway) % (stW + 60f)) + (stW + 60f)) % (stW + 60f) - 30f;
+                    float sway = (float)Math.Sin(t * (0.9f + layer * 0.42f) + seed * 9.0f) * (layer == 2 ? 26f : 14f);
+                    float driftX = (t * (windShift * (0.45f + layer * 0.65f))) % (stW + 80f);
+                    float px = stX + (((xBase * (stW + 80f) + driftX + sway) % (stW + 80f)) + (stW + 80f)) % (stW + 80f) - 40f;
                     float py = yFrac * (h + 24f) - 12f;
 
                     float edgeFade = Math.Min(1f, Math.Min(yFrac * 8f, (1f - yFrac) * 8f));
-                    int alpha = (int)((layer == 0 ? 64 : (layer == 1 ? 132 : 112)) * edgeFade);
+                    int alpha = (int)((layer == 0 ? 68 : (layer == 1 ? 140 : 118)) * edgeFade);
                     if (alpha < 6) continue;
                     float r = layer == 0 ? 0.85f : (layer == 1 ? 1.45f : 2.35f);
                     if (layer == 2)
@@ -1996,6 +2029,13 @@ namespace FrostEyePlayer
                     }
                     coreB.Color = Color.FromArgb(alpha, Color.FromArgb(255, 240, 246, 255));
                     g.FillEllipse(coreB, px - r, py - r, r * 2f, r * 2f);
+                    // Subtle motion streak on fast mid/close flakes during wind gusts!
+                    if (layer >= 1 && windGust > 0.85f && i % 2 == 0)
+                    {
+                        float tail = (layer == 2 ? 8.5f : 5.2f) * windGust;
+                        windPen.Color = Color.FromArgb((int)(alpha * 0.34f), 235, 244, 255);
+                        g.DrawLine(windPen, px, py, px - tail, py - tail * 0.55f);
+                    }
                 }
             }
 
@@ -7250,7 +7290,7 @@ namespace FrostEyePlayer
                 if (!_miniMode) ToggleMiniMode();
             };
 
-            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.5.4)");
+            ToolStripMenuItem updateItem = new ToolStripMenuItem("Проверить обновление (v1.5.5)");
             updateItem.Click += delegate { var _ = CheckForUpdatesAsync(); };
 
             ToolStripMenuItem showItem = new ToolStripMenuItem("Показать окно");
@@ -7319,7 +7359,7 @@ namespace FrostEyePlayer
 
         private async System.Threading.Tasks.Task CheckForUpdatesAsync()
         {
-            const string currentVersion = "1.5.4";
+            const string currentVersion = "1.5.5";
             try
             {
                 using (System.Net.Http.HttpClient http = new System.Net.Http.HttpClient())

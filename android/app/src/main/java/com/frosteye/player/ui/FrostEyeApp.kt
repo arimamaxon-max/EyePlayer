@@ -1089,26 +1089,47 @@ private fun CosmicCornerBackdrop(
             )
         }
 
-        // 3. Live 3-layer seamless falling winter snowfall + upper starry sky twinkle
-        for (i in 0 until 44) {
+        // 3. Sweeping winter ground-mist veil + 3-layer wind-gusting snowfall with motion streaks
+        for (m in 0 until 2) {
+            val mSpeed = if (m == 0) 0.048f else 0.086f
+            val mFrac = ((clock * mSpeed + m * 0.55f) % 1.4f) - 0.2f
+            val mx = mFrac * w
+            val my = h * (if (m == 0) 0.72f else 0.79f)
+            val mR = w * (if (m == 0) 0.42f else 0.34f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFC8DEF6).copy(alpha = if (m == 0) 0.09f else 0.07f), Color.Transparent),
+                    center = Offset(mx, my),
+                    radius = mR
+                ),
+                radius = mR,
+                center = Offset(mx, my)
+            )
+        }
+        val windGust = 0.75f + 0.35f * kotlin.math.sin(clock * 0.90f)
+        for (i in 0 until 48) {
             val seed = i * 1.6180339f
             val layer = i % 3
-            val fallSpeed = if (layer == 0) 0.045f else if (layer == 1) 0.090f else 0.140f
+            val fallSpeed = if (layer == 0) 0.048f else if (layer == 1) 0.098f else 0.158f
             val xb = (seed * 347.3f) % 1f
             val yb = (seed * 619.7f) % 1f
             val yFrac = (yb + clock * fallSpeed) % 1f
-            val sway = kotlin.math.sin(clock * (0.75f + layer * 0.35f) + seed * 9f) * (if (layer == 2) 18f else 10f).dp.toPx()
-            val wind = (clock * (if (layer == 0) 8f else if (layer == 1) 18f else 28f)).dp.toPx()
-            val x = (((xb * (w + 40.dp.toPx()) + wind + sway) % (w + 40.dp.toPx())) + (w + 40.dp.toPx())) % (w + 40.dp.toPx()) - 20.dp.toPx()
+            val sway = kotlin.math.sin(clock * (0.9f + layer * 0.4f) + seed * 9f) * (if (layer == 2) 22f else 12f).dp.toPx()
+            val wind = (clock * (if (layer == 0) 12f else if (layer == 1) 28f else 44f) * windGust).dp.toPx()
+            val x = (((xb * (w + 60.dp.toPx()) + wind + sway) % (w + 60.dp.toPx())) + (w + 60.dp.toPx())) % (w + 60.dp.toPx()) - 30.dp.toPx()
             val y = yFrac * h
             val edgeFade = kotlin.math.min(1f, kotlin.math.min(yFrac * 7f, (1f - yFrac) * 7f))
-            val a = (if (layer == 0) 0.24f else if (layer == 1) 0.50f else 0.42f) * edgeFade
+            val a = (if (layer == 0) 0.26f else if (layer == 1) 0.54f else 0.46f) * edgeFade
             if (a < 0.02f) continue
             val r = (if (layer == 0) 0.85f else if (layer == 1) 1.45f else 2.25f).dp.toPx()
             if (layer == 2) {
                 drawCircle(color = Color(0xFFE2EEFF).copy(alpha = a * 0.34f), radius = r * 2.1f, center = Offset(x, y))
             }
             drawCircle(color = Color(0xFFF0F6FF).copy(alpha = a), radius = r, center = Offset(x, y))
+            if (layer >= 1 && i % 2 == 0) {
+                val tail = (if (layer == 2) 9f else 5.5f).dp.toPx() * windGust
+                drawLine(Color(0xFFEBF4FF).copy(alpha = a * 0.32f), Offset(x, y), Offset(x - tail, y - tail * 0.55f), strokeWidth = 1.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
         }
 
         // 4. Two rare, subtle horizon glints
@@ -1207,12 +1228,26 @@ private fun EyeOnlyFullscreenStage(
                 canvas.restore()
             }
         }
+        val swayInf = rememberInfiniteTransition(label = "forestSway")
+        val forestSway by swayInf.animateFloat(
+            initialValue = -1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "swayX"
+        )
         Image(
             painter = painterResource(id = R.drawable.night_forest),
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             alpha = 0.72f,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = 1.06f
+                    scaleY = 1.04f
+                    translationX = forestSway * 10f
+                    rotationZ = forestSway * 0.55f
+                }
         )
         Box(
             Modifier
@@ -1305,13 +1340,27 @@ private fun PlayerEyeStage(
         )
         Box(Modifier.weight(1f).fillMaxWidth().background(Brush.radialGradient(
             listOf(palette.accent.copy(alpha = if (state.isPlaying) auraAlpha else 0.14f), Color.Transparent)))) {
-            // Photorealistic starry snowy forest backdrop with live looping snowfall!
+            // Photorealistic starry snowy forest backdrop with live wind sway + looping snowfall!
+            val swayInf = rememberInfiniteTransition(label = "stageForestSway")
+            val stageSway by swayInf.animateFloat(
+                initialValue = -1f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(4400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                label = "stageSwayX"
+            )
             Image(
                 painter = painterResource(id = R.drawable.night_forest),
                 contentDescription = null,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 alpha = 0.78f,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1.06f
+                        scaleY = 1.04f
+                        translationX = stageSway * 9f
+                        rotationZ = stageSway * 0.48f
+                    }
             )
             Box(
                 Modifier
