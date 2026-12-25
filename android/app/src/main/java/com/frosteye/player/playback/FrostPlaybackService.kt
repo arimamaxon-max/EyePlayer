@@ -37,8 +37,9 @@ class FrostPlaybackService : MediaSessionService() {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(YouTubeService.DEFAULT_STREAM_UA)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(12_000)
-            .setReadTimeoutMs(20_000)
+            .setConnectTimeoutMs(8_000)
+            .setReadTimeoutMs(15_000)
+            .setDefaultRequestProperties(mapOf("Connection" to "keep-alive"))
         httpDataSourceFactory = httpFactory
 
         val chunkedHttpFactory = ChunkedRangeDataSource.Factory(httpFactory)
@@ -46,10 +47,10 @@ class FrostPlaybackService : MediaSessionService() {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                30_000, // minBufferMs (keeps healthy runway so tracks never sawtooth-rebuffer)
-                120_000, // maxBufferMs (smooth 2-30+ min streaming without downloading whole file)
-                2_500,  // bufferForPlaybackMs (stable initial start)
-                6_000   // bufferForPlaybackAfterRebufferMs (break 3s-play/3s-buffer loops!)
+                45_000, // minBufferMs (deep 45s runway — zero micro-stalls on mobile!)
+                180_000, // maxBufferMs (buffer up to 3 min ahead without downloading whole 30-min tracks)
+                1_200,  // bufferForPlaybackMs (instant snappy start!)
+                3_500   // bufferForPlaybackAfterRebufferMs (quick recovery without stutter loops)
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()

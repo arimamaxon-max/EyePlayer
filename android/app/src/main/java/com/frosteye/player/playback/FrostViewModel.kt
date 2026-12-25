@@ -224,7 +224,8 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
                             yt.invalidateAudioUrl(cur.videoId)
                             showToast("Пробуем резервный поток...", false)
                             pendingResumeSeekSec = st.positionSec
-                            playQueueIndex(st.queueIndex, preferHls = !playingFromDiskCache, alternative = usedAlternative, bypassDiskCache = true)
+                            // Always retry with fast direct 512KB progressive stream (never force slow HLS on transient error!)
+                            playQueueIndex(st.queueIndex, preferHls = false, alternative = usedAlternative, bypassDiskCache = true)
                             return
                         }
                         if (cur != null) {
@@ -1808,6 +1809,6 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        const val APP_VERSION = "1.6.5"
+        const val APP_VERSION = "1.6.7"
     }
 }

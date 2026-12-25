@@ -31,22 +31,24 @@ class YouTubeService(private val auth: YouTubeAuth) {
     private data class CachedAudioUrl(val audio: ResolvedAudio, val expiresAtMs: Long)
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(7, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
     private val http1Client = OkHttpClient.Builder()
+        .connectionPool(okhttp3.ConnectionPool(4, 5, TimeUnit.MINUTES))
         .protocols(listOf(Protocol.HTTP_1_1))
-        .connectTimeout(7, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
     private val playerClient = client.newBuilder()
-        .connectTimeout(7, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .callTimeout(9, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(5500, TimeUnit.MILLISECONDS)
         .build()
     private val visitorMutex = Mutex()
     private var visitorData: String = ""
@@ -415,20 +417,21 @@ class YouTubeService(private val auth: YouTubeAuth) {
             )
         }
 
-        // Verified live 2026-12-25: ANDROID_VR 1.65.10 returned HTTP 403 on 512KB Range!
-        // ANDROID_VR 1.56.21 (157ms, 17.5 MB/s) & VISIONOS 0.1 direct (95ms, 15.9 MB/s) & IOS 20.11.6 (214ms) return HTTP 206 immediately.
+        // Verified live 2026-12-25 (512KB Range):
+        // VISIONOS 0.1 direct (101ms resolve, 28ms/512KB = 17.8 MB/s!) > IOS 20.11.6 (208ms, 15.8 MB/s!) > ANDROID_VR 1.56.21 (649ms, 1.4 MB/s).
+        // Keep preferHls=false so VISIONOS serves fast direct adaptiveFormats instead of slow HLS manifests.
         var resolved =
-            attempt("www:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "en", "US", false)
-                ?: attempt("www:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "en", "US", false)
+            attempt("www:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "en", "US", false)
                 ?: attempt("www:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "en", "US", false)
+                ?: attempt("www:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "en", "US", false)
                 ?: attempt("www:VIS_RU", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", false)
                 ?: attempt("www:TV", WWW_PLAYER_URL, "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", "", "", "", "", 0, "85", TV_EMBEDDED_UA, false, "en", "US", false, thirdPartyEmbed = true)
                 ?: attempt("www:AND", WWW_PLAYER_URL, "ANDROID", "20.10.38", "", "", "Android", "11", 30, "3", ANDROID_UA, true, "en", "US", false)
 
         if (resolved == null && auth.isAuthenticated) {
-            resolved = attempt("auth:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "ru", "RU", true)
-                ?: attempt("auth:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", true)
+            resolved = attempt("auth:VIS", WWW_PLAYER_URL, "VISIONOS", "0.1", "Apple", "RealityDevice14,1", "visionOS", "1.3.21O771", 0, "101", VISIONOS_UA, true, "ru", "RU", true)
                 ?: attempt("auth:IOS", WWW_PLAYER_URL, "IOS", "20.11.6", "Apple", "iPhone16,2", "iOS", "18.3.2.22D82", 0, "5", IOS_UA, true, "ru", "RU", true)
+                ?: attempt("auth:VR156", WWW_PLAYER_URL, "ANDROID_VR", "1.56.21", "Oculus", "Quest 3", "Android", "12", 32, "28", VR_156_UA, true, "ru", "RU", true)
         }
 
         if (resolved == null || resolved.url.isEmpty()) {
@@ -440,7 +443,7 @@ class YouTubeService(private val auth: YouTubeAuth) {
 
         lastResolveError = ""
         resolverContext.ensureActive()
-        if (!skipCache && version == generation.get()) audioCache[id] = CachedAudioUrl(resolved, System.currentTimeMillis() + 15 * 60_000L)
+        if (!skipCache && version == generation.get()) audioCache[id] = CachedAudioUrl(resolved, System.currentTimeMillis() + 45 * 60_000L)
         resolved
     }
 

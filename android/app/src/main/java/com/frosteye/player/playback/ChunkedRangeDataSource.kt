@@ -115,7 +115,7 @@ class ChunkedRangeDataSource(
 
         var openedLen = C.LENGTH_UNSET.toLong()
         var lastErr: Exception? = null
-        for (attempt in 0..1) {
+        for (attempt in 0..2) {
             try {
                 openedLen = upstream.open(chunkSpec)
                 lastErr = null
@@ -123,8 +123,9 @@ class ChunkedRangeDataSource(
             } catch (e: Exception) {
                 lastErr = e
                 closeChunkQuietly()
-                if (attempt == 0) {
-                    try { Thread.sleep(220L) } catch (_: InterruptedException) { throw e }
+                if (attempt < 2) {
+                    val delayMs = if (attempt == 0) 120L else 280L
+                    try { Thread.sleep(delayMs) } catch (_: InterruptedException) { throw e }
                 }
             }
         }
@@ -161,7 +162,7 @@ class ChunkedRangeDataSource(
         }
         if (length == 0) return 0
 
-        var retriedRead = false
+        var readRetries = 0
         while (true) {
             if (eof) return C.RESULT_END_OF_INPUT
             val endLimit = currentEndLimit()
@@ -178,10 +179,11 @@ class ChunkedRangeDataSource(
             val read = try {
                 upstream.read(buffer, offset, toRead)
             } catch (e: Exception) {
-                if (!retriedRead) {
-                    retriedRead = true
+                if (readRetries < 3) {
+                    val delayMs = if (readRetries == 0) 100L else if (readRetries == 1) 220L else 420L
+                    readRetries++
                     closeChunkQuietly()
-                    try { Thread.sleep(200L) } catch (_: InterruptedException) { throw e }
+                    try { Thread.sleep(delayMs) } catch (_: InterruptedException) { throw e }
                     continue
                 }
                 throw e
