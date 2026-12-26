@@ -173,7 +173,8 @@ namespace FrostEyePlayer
         private readonly ColorMatrix _panelFadeMatrix = new ColorMatrix();
         private Bitmap _solarCacheBmp;
         private long _solarCacheKey = -1;
-        private volatile int[] _solarGlowBuf;
+        private volatile int[] _solarGlowQtr;
+        private int _solarQtrW = 0, _solarQtrH = 0;
         private long _solarGlowKey = -1;
         private bool _solarBakedIntoBg = false;
         private float _pendingBgDt = 0.016f;
@@ -1700,12 +1701,11 @@ namespace FrostEyePlayer
             return a + (b - a) * t;
         }
 
-        // Pure-integer 1/4-res solar glow + sunbeams + bottom-left haze, upscaled ONCE into full-size premul buffer.
-        // Blended straight into _forestBgPixels on the 25fps background thread -> 0.00 ms on the 165 Hz UI thread!
-        private static int[] BuildSolarGlowBuffer(int w, int h, string theme, Color accent)
+        // Compact 1/4-res solar glow + sunbeams buffer (only 0.5 MB @ 1080p instead of 8.3 MB -> -7.8 MB RAM!).
+        private static int[] BuildSolarGlowQuarter(int w, int h, string theme, Color accent, out int sw, out int sh)
         {
-            int sw = Math.Max(64, w / 4);
-            int sh = Math.Max(64, h / 4);
+            sw = Math.Max(64, w / 4);
+            sh = Math.Max(64, h / 4);
             bool isObsidian = string.Equals(theme, "obsidian", StringComparison.OrdinalIgnoreCase);
             bool isFrost = string.Equals(theme, "frost", StringComparison.OrdinalIgnoreCase);
             bool isCrimson = string.Equals(theme, "crimson", StringComparison.OrdinalIgnoreCase);
@@ -1782,8 +1782,11 @@ namespace FrostEyePlayer
                     qBuf[rowOff + ix] = (ia << 24) | (ir << 16) | (ig << 8) | ib;
                 }
             }
+            return qBuf;
+        }
 
-            // Pure-integer bilinear upscale to w*h (ZERO System.Drawing / ZERO gdiplus lock!)
+        private static int[] UpscaleQuarterSolarToFull(int[] qBuf, int sw, int sh, int w, int h)
+        {
             int[] outBuf = new int[w * h];
             int xStep = ((sw - 1) << 16) / Math.Max(1, w - 1);
             int yStep = ((sh - 1) << 16) / Math.Max(1, h - 1);
@@ -1823,17 +1826,17 @@ namespace FrostEyePlayer
             return outBuf;
         }
 
-        private int[] DecodeStormFrame(byte[] jpegBytes, int w, int h, string theme, Color accent, int[] solarGlow)
+        private int[] DecodeStormFrame(byte[] jpegBytes, int w, int h, string theme, Color accent, int[] solarQtr, int qW, int qH)
         {
             int[] dst = new int[w * h];
             int[] srcTmp = null;
-            DecodeStormFrameWic(jpegBytes, w, h, theme, accent, solarGlow, ref srcTmp, dst);
+            DecodeStormFrameWic(jpegBytes, w, h, theme, accent, solarQtr, qW, qH, ref srcTmp, dst);
             return dst;
         }
 
         // 100% LOCK-FREE native WIC JPEG decoder + pure-integer cover-crop, tint & pre-baked solar glow!
         // ZERO System.Drawing / ZERO gdiplus.dll -> ZERO GdiplusCriticalSection blocking the 165 Hz UI thread!
-        private void DecodeStormFrameWic(byte[] jpegBytes, int w, int h, string theme, Color accent, int[] solarGlow, ref int[] srcBuf, int[] dstBuf)
+        private void DecodeStormFrameWic(byte[] jpegBytes, int w, int h, string theme, Color accent, int[] solarQtr, int qW, int qH, ref int[] srcBuf, int[] dstBuf)
         {
             using (System.IO.MemoryStream ms = new System.IO.MemoryStream(jpegBytes, false))
             {
@@ -1927,22 +1930,50 @@ namespace FrostEyePlayer
                     syFp += yStep;
                 }
 
-                // Pre-blend cached solar glow straight into storm backdrop on the 25fps background thread!
-                // Eliminates the 5.47 ms/frame full-screen DrawImageUnscaled(_solarCacheBmp) on the 165 Hz UI thread!
-                if (solarGlow != null && solarGlow.Length == w * h)
+                // Blend compact 1/4-res solar glow directly into backdrop (saves 7.8 MB RAM + 5.47 ms/frame!)
+                if (solarQtr != null && qW > 1 && qH > 1 && solarQtr.Length == qW * qH)
                 {
-                    int total = w * h;
-                    for (int i = 0; i < total; i++)
+                    int qxStep = ((qW - 1) << 16) / Math.Max(1, w - 1);
+                    int qyStep = ((qH - 1) << 16) / Math.Max(1, h - 1);
+                    int qsyFp = 0;
+                    for (int y = 0; y < h; y++)
                     {
-                        int s = solarGlow[i];
-                        int sa = (s >> 24) & 255;
-                        if (sa == 0) continue;
-                        int d = dstBuf[i];
-                        int inv = 255 - sa;
-                        int dr = Math.Min(255, ((s >> 16) & 255) + ((((d >> 16) & 255) * inv) >> 8));
-                        int dg = Math.Min(255, ((s >> 8) & 255) + ((((d >> 8) & 255) * inv) >> 8));
-                        int db = Math.Min(255, (s & 255) + (((d & 255) * inv) >> 8));
-                        dstBuf[i] = unchecked((int)0xFF000000) | (dr << 16) | (dg << 8) | db;
+                        int y0 = qsyFp >> 16;
+                        int y1 = y0 + 1 < qH ? y0 + 1 : y0;
+                        int fy = (qsyFp & 0xFFFF) >> 8;
+                        int ify = 256 - fy;
+                        int r0 = y0 * qW;
+                        int r1 = y1 * qW;
+                        int dRow = y * w;
+                        int qsxFp = 0;
+                        for (int x = 0; x < w; x++)
+                        {
+                            int x0 = qsxFp >> 16;
+                            int x1 = x0 + 1 < qW ? x0 + 1 : x0;
+                            int fx = (qsxFp & 0xFFFF) >> 8;
+                            int ifx = 256 - fx;
+                            int p00 = solarQtr[r0 + x0], p10 = solarQtr[r0 + x1];
+                            int p01 = solarQtr[r1 + x0], p11 = solarQtr[r1 + x1];
+                            if ((p00 | p10 | p01 | p11) != 0)
+                            {
+                                int w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
+                                int sa = (((p00 >> 24) & 255) * w00 + ((p10 >> 24) & 255) * w10 + ((p01 >> 24) & 255) * w01 + ((p11 >> 24) & 255) * w11) >> 16;
+                                if (sa != 0)
+                                {
+                                    int sr = (((p00 >> 16) & 255) * w00 + ((p10 >> 16) & 255) * w10 + ((p01 >> 16) & 255) * w01 + ((p11 >> 16) & 255) * w11) >> 16;
+                                    int sg = (((p00 >> 8) & 255) * w00 + ((p10 >> 8) & 255) * w10 + ((p01 >> 8) & 255) * w01 + ((p11 >> 8) & 255) * w11) >> 16;
+                                    int sb = ((p00 & 255) * w00 + (p10 & 255) * w10 + (p01 & 255) * w01 + (p11 & 255) * w11) >> 16;
+                                    int d = dstBuf[dRow + x];
+                                    int inv = 255 - sa;
+                                    int dr = Math.Min(255, sr + ((((d >> 16) & 255) * inv) >> 8));
+                                    int dg = Math.Min(255, sg + ((((d >> 8) & 255) * inv) >> 8));
+                                    int db = Math.Min(255, sb + (((d & 255) * inv) >> 8));
+                                    dstBuf[dRow + x] = unchecked((int)0xFF000000) | (dr << 16) | (dg << 8) | db;
+                                }
+                            }
+                            qsxFp += qxStep;
+                        }
+                        qsyFp += qyStep;
                     }
                 }
             }
@@ -1963,39 +1994,43 @@ namespace FrostEyePlayer
             _stormAccent = accent;
             int myGen = System.Threading.Interlocked.Increment(ref _stormDecodeGen);
 
-            if (_solarGlowKey != key || _solarGlowBuf == null || _solarGlowBuf.Length != w * h)
+            if (_solarGlowKey != key || _solarGlowQtr == null)
             {
-                _solarGlowBuf = BuildSolarGlowBuffer(w, h, _stormTheme, _stormAccent);
+                int qW, qH;
+                _solarGlowQtr = BuildSolarGlowQuarter(w, h, _stormTheme, _stormAccent, out qW, out qH);
+                _solarQtrW = qW;
+                _solarQtrH = qH;
                 _solarGlowKey = key;
             }
-            int[] solarSnap = _solarGlowBuf;
+            int[] solarSnap = _solarGlowQtr;
+            int snapQw = _solarQtrW, snapQh = _solarQtrH;
 
             if (_forestBgPixels == null || _forestBgPixels.Length != w * h)
             {
-                try { _forestBgPixels = DecodeStormFrame(raw[0], w, h, _stormTheme, _stormAccent, solarSnap); } catch { }
+                try { _forestBgPixels = DecodeStormFrame(raw[0], w, h, _stormTheme, _stormAccent, solarSnap, snapQw, snapQh); } catch { }
             }
 
-            // ZERO-GC, 100% LOCK-FREE WIC background worker @ smooth 25 fps (ZERO gdiplus.dll mutex contention!)
+            // Double-buffered (ring[2] instead of ring[3] -> saves 8.3 MB RAM @ 1080p!) lock-free WIC worker @ 25 fps
             _stormWorkerRunning = true;
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 int n = raw.Length;
                 int idx = 0;
                 int count = w * h;
-                int[][] ring = new int[3][] { new int[count], new int[count], new int[count] };
+                int[][] ring = new int[2][] { new int[count], new int[count] };
                 int[] srcTmp = null;
                 int slot = 0;
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
-                    DecodeStormFrameWic(raw[0], w, h, _stormTheme, _stormAccent, solarSnap, ref srcTmp, ring[0]);
+                    DecodeStormFrameWic(raw[0], w, h, _stormTheme, _stormAccent, solarSnap, snapQw, snapQh, ref srcTmp, ring[0]);
                     _forestBgPixels = ring[0];
                     while (myGen == _stormDecodeGen && !IsDisposed)
                     {
                         long tStart = sw.ElapsedMilliseconds;
                         idx = (idx + 1) % n;
-                        slot = (slot + 1) % 3;
-                        DecodeStormFrameWic(raw[idx], w, h, _stormTheme, _stormAccent, solarSnap, ref srcTmp, ring[slot]);
+                        slot = 1 - slot;
+                        DecodeStormFrameWic(raw[idx], w, h, _stormTheme, _stormAccent, solarSnap, snapQw, snapQh, ref srcTmp, ring[slot]);
                         if (myGen != _stormDecodeGen || IsDisposed) break;
                         _forestBgPixels = ring[slot];
                         int waitMs = 40 - (int)(sw.ElapsedMilliseconds - tStart); // real 25 fps native storm video, ZERO UI impact!
@@ -2125,6 +2160,8 @@ namespace FrostEyePlayer
                 _solarBakedIntoBg = directZeroCopy;
                 if (directZeroCopy)
                 {
+                    // Release fallback _solarCacheBmp immediately when solar glow is baked into backdrop (-8.3 MB @ 1080p!)
+                    if (_solarCacheBmp != null) { _solarCacheBmp.Dispose(); _solarCacheBmp = null; _solarCacheKey = -1; }
                     // ZERO-COPY: write 25fps storm video (with pre-baked solar glow!) + 3D ASCII eye straight into DIBSection!
                     // Eliminates BOTH DrawImageUnscaled(_currentBg) (3.71ms) AND DrawImageUnscaled(_solarCacheBmp) (5.47ms) @ 1080p!
                     _renderer.SetBackdrop(cw, ch, _forestBgPixels);
@@ -2305,8 +2342,6 @@ namespace FrostEyePlayer
             // Fallback only if storm backdrop isn't loaded yet.
             if (!_solarBakedIntoBg)
             {
-                int sw = Math.Max(64, w / 4);
-                int sh = Math.Max(64, h / 4);
                 long sKey = unchecked(((long)w * 73856093L) ^ ((long)h * 19349663L) ^ ((long)accent.ToArgb() * 31L) ^ ((_settings.Theme ?? "").GetHashCode()));
                 if (_solarCacheBmp == null || _solarCacheBmp.Width != w || _solarCacheBmp.Height != h || _solarCacheKey != sKey)
                 {
@@ -2316,7 +2351,9 @@ namespace FrostEyePlayer
                         _solarCacheBmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
                     }
                     _solarCacheKey = sKey;
-                    int[] fullSolar = BuildSolarGlowBuffer(w, h, _settings.Theme, accent);
+                    int qW, qH;
+                    int[] qSolar = BuildSolarGlowQuarter(w, h, _settings.Theme, accent, out qW, out qH);
+                    int[] fullSolar = UpscaleQuarterSolarToFull(qSolar, qW, qH, w, h);
                     BitmapData bd = _solarCacheBmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
                     Marshal.Copy(fullSolar, 0, bd.Scan0, fullSolar.Length);
                     _solarCacheBmp.UnlockBits(bd);

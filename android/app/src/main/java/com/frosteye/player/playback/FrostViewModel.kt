@@ -865,8 +865,9 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
         diskCache.cancelActivePrefetch()
         usedAlternative = alternative
         if (!preferHls && !bypassDiskCache) retriedTrackKey = ""
-        mediaController?.stop()
-        mediaController?.clearMediaItems()
+        // Use pause() instead of stop()+clearMediaItems() when switching tracks so Android keeps
+        // the notification shade / MediaSession alive smoothly without flickering away!
+        mediaController?.pause()
         fadeJob?.cancel()
         crossfadeTriggered = false
         playJob?.cancel()
@@ -1207,8 +1208,9 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
         fadeJob?.cancel()
         crossfadeTriggered = false
         try { mediaController?.volume = 1.0f } catch (_: Exception) { }
-        mediaController?.stop()
-        mediaController?.clearMediaItems()
+        // Use pause() instead of stop()+clearMediaItems() when switching tracks so Android keeps
+        // the notification shade / MediaSession alive smoothly without flickering away!
+        mediaController?.pause()
         pendingResumeSeekSec = -1.0
         _uiState.update { it.copy(currentCover = null, isBuffering = false, bufferedSec = 0.0, queue = emptyList(), queueIndex = -1, isPlaying = false, positionSec = 0.0, durationSec = 0.0) }
         saveSessionSnapshot()
@@ -1846,6 +1848,6 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        const val APP_VERSION = "1.7.5"
+        const val APP_VERSION = "1.7.6"
     }
 }

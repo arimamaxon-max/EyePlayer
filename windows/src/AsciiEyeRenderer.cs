@@ -139,7 +139,7 @@ namespace FrostEyePlayer
 
         public void RenderInto(int width, int height, float dt, PointF normalizedMouse, bool isPlaying, string theme, float centerXNorm, float centerYNorm, float audioEnergy, IntPtr destBits)
         {
-            int totalPixels = RenderInternal(width, height, dt, normalizedMouse, isPlaying, theme, centerXNorm, centerYNorm, audioEnergy);
+            int totalPixels = RenderInternal(width, height, dt, normalizedMouse, isPlaying, theme, centerXNorm, centerYNorm, audioEnergy, false);
             if (destBits != IntPtr.Zero && totalPixels > 0)
             {
                 Marshal.Copy(_pixelBuffer, 0, destBits, totalPixels);
@@ -148,7 +148,7 @@ namespace FrostEyePlayer
 
         public Bitmap RenderFrame(int width, int height, float dt, PointF normalizedMouse, bool isPlaying, string theme, float centerXNorm, float centerYNorm, float audioEnergy)
         {
-            int totalPixels = RenderInternal(width, height, dt, normalizedMouse, isPlaying, theme, centerXNorm, centerYNorm, audioEnergy);
+            int totalPixels = RenderInternal(width, height, dt, normalizedMouse, isPlaying, theme, centerXNorm, centerYNorm, audioEnergy, true);
             BitmapData bmpData = _bitmap.LockBits(
                 new Rectangle(0, 0, _bufWidth, _bufHeight),
                 ImageLockMode.WriteOnly,
@@ -165,14 +165,14 @@ namespace FrostEyePlayer
             return _bitmap;
         }
 
-        private int RenderInternal(int width, int height, float dt, PointF normalizedMouse, bool isPlaying, string theme, float centerXNorm, float centerYNorm, float audioEnergy)
+        private int RenderInternal(int width, int height, float dt, PointF normalizedMouse, bool isPlaying, string theme, float centerXNorm, float centerYNorm, float audioEnergy, bool needBitmap)
         {
             if (width < 64) width = 64;
             if (height < 64) height = 64;
             if (dt <= 0.0001f || dt > 0.25f) dt = 0.04f;
             audioEnergy = Clamp(audioEnergy, 0.0f, 1.0f);
 
-            EnsureBuffers(width, height);
+            EnsureBuffers(width, height, needBitmap);
 
             int themeMode = ThemeFrost;
             if (string.Equals(theme, "crimson", StringComparison.OrdinalIgnoreCase)) themeMode = ThemeCrimson;
@@ -207,14 +207,21 @@ namespace FrostEyePlayer
             return totalPixels;
         }
 
-        private void EnsureBuffers(int width, int height)
+        private void EnsureBuffers(int width, int height, bool needBitmap)
         {
-            if (_bitmap != null && _bufWidth == width && _bufHeight == height)
+            if (_bufWidth == width && _bufHeight == height && _pixelBuffer != null && (!needBitmap || _bitmap != null))
             {
+                // Release unused Bitmap when zero-copy RenderInto path is active (-8.3 MB @ 1080p!)
+                if (!needBitmap && _bitmap != null)
+                {
+                    _bitmap.Dispose();
+                    _bitmap = null;
+                }
                 return;
             }
 
-            if (_bitmap != null)
+            bool sizeChanged = (_bufWidth != width || _bufHeight != height || _pixelBuffer == null);
+            if (_bitmap != null && (sizeChanged || !needBitmap))
             {
                 _bitmap.Dispose();
                 _bitmap = null;
@@ -222,7 +229,11 @@ namespace FrostEyePlayer
 
             _bufWidth = width;
             _bufHeight = height;
-            _bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
+            if (needBitmap && _bitmap == null)
+            {
+                _bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
+            }
+            if (!sizeChanged) return;
             _pixelBuffer = new int[width * height];
             _rowScratch = new int[width];
 
