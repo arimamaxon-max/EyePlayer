@@ -1151,7 +1151,14 @@ namespace FrostEyePlayer
             _headerDragRect = new Rectangle(0, 0, w, 52);
 
             int panelW = Math.Min(420, Math.Max(340, (int)(w * 0.40f)));
-            int slideOffset = (int)Math.Round((1.0f - _panelIntro * _panelOpenAmt) * -36f);
+            // Keep panel X strictly inside window during normal mode (slide cleanly via fade instead of clipping left edge!)
+            int slideOffset = _zenMode
+                ? (int)Math.Round((1.0f - _panelOpenAmt) * -28f)
+                : (int)Math.Round((1.0f - _panelIntro * _panelOpenAmt) * -14f);
+            if (!_zenMode && pad + slideOffset < pad && _panelIntro >= 0.98f && _panelOpenAmt >= 0.98f)
+            {
+                slideOffset = 0;
+            }
             _panelRect = new Rectangle(pad + slideOffset, pad, panelW, h - pad * 2);
 
             _searchPillRect = new Rectangle(_panelRect.X + 16, _panelRect.Y + 52, _panelRect.Width - 32, 34);
@@ -1469,17 +1476,18 @@ namespace FrostEyePlayer
             {
                 animating = true;
             }
+            // Snap _panelIntro & _dockIntro cleanly to 1.0f if close, and keep layout dirty until fully settled!
             if (_panelIntro < 1.0f)
             {
-                float t = Clamp01((_startupElapsed - 1.78f) / 0.52f);
-                _panelIntro = t <= 0f ? 0f : EaseOutCubic(t);
+                float t = Clamp01((_startupElapsed - 1.78f) / 0.45f);
+                _panelIntro = t <= 0f ? 0f : (t >= 0.995f ? 1.0f : EaseOutCubic(t));
                 _layoutDirty = true;
                 animating = true;
             }
             if (_dockIntro < 1.0f)
             {
-                float t = Clamp01((_startupElapsed - 1.88f) / 0.52f);
-                _dockIntro = t <= 0f ? 0f : EaseOutCubic(t);
+                float t = Clamp01((_startupElapsed - 1.88f) / 0.45f);
+                _dockIntro = t <= 0f ? 0f : (t >= 0.995f ? 1.0f : EaseOutCubic(t));
                 _layoutDirty = true;
                 animating = true;
             }
@@ -2221,6 +2229,7 @@ namespace FrostEyePlayer
                             DrawEyeOpticalReflection(g, accent);
                         }
 
+                        if (_layoutDirty) UpdateLayoutGeometry();
                         float panelVis = _panelIntro * _panelOpenAmt;
                         if (panelVis > 0.02f && _panelRect.Width > 40 && _panelRect.Height > 40)
                         {
@@ -3143,6 +3152,7 @@ namespace FrostEyePlayer
                 h = (h ^ (_openLocalPlaylistId ?? "").GetHashCode()) * 1099511628211L;
                 h = (h ^ _searchMode) * 1099511628211L;
                 h = (h ^ (_searchBox.Focused ? 1 : 0)) * 1099511628211L;
+                h = (h ^ (_searchBox.Visible ? 1 : 0)) * 1099511628211L;
                 h = (h ^ (_searchBox.Text ?? "").GetHashCode()) * 1099511628211L;
                 h = (h ^ _hoverHit) * 1099511628211L;
                 h = (h ^ _hoverListIdx) * 1099511628211L;
@@ -3406,6 +3416,15 @@ namespace FrostEyePlayer
             }
             VectorIcons.Draw(g, VectorIconType.Search, new RectangleF(_searchPillRect.X + 12, _searchPillRect.Y + 10, 13, 13),
                 Color.FromArgb(txtA, _searchBox.Focused ? accent : FrostPalette.TextSecondary), 1.65f);
+
+            // When native _searchBox is temporarily hidden (during intro/Zen transition), draw placeholder so the pill never looks like an empty black hole!
+            if (!_searchBox.Visible)
+            {
+                string ph = string.IsNullOrEmpty(_searchBox.Text) ? SearchPlaceholder : _searchBox.Text;
+                Color phCol = string.IsNullOrEmpty(_searchBox.Text) ? FrostPalette.TextSecondary : FrostPalette.TextPrimary;
+                DrawTextFast(g, ph, _fontTab, new Rectangle(_searchPillRect.X + 32, _searchPillRect.Y + 7, Math.Max(40, _searchPillRect.Width - 102), 20),
+                    Color.FromArgb((int)(txtA * (string.IsNullOrEmpty(_searchBox.Text) ? 0.65f : 1f)), phCol), _sfLeft);
+            }
 
             if (!string.IsNullOrEmpty(_searchBox.Text))
             {
