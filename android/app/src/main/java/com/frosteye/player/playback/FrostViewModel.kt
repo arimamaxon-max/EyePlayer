@@ -143,6 +143,7 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
     private var playingFromDiskCache = false
     private var consecutiveFailures = 0
     private var lastPlayedVideoId = ""
+    private val recentPinnedIds = ArrayDeque<String>()
     private var lastYtFavSyncMs = 0L
     private var ytFavSyncRunning = false
     private val networkListener = object : ConnectivityManager.NetworkCallback() {
@@ -228,12 +229,20 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
                         logPlaybackError(cur?.videoId.orEmpty(), "exoplayer", error.errorCodeName + ": " + (error.message ?: ""))
                         if (cur != null && !cur.hasLocalSource() && cur.videoId.isNotEmpty() && retriedTrackKey != cur.uniqueKey()) {
                             retriedTrackKey = cur.uniqueKey()
-                            if (playingFromDiskCache) diskCache.delete(cur.videoId)
+                            // Only delete cached file if ExoPlayer specifically reports a corrupt/unparseable file
+                            // — NEVER wipe a valid offline track on a transient/network glitch!
+                            val isCorruptFile = error.errorCode in setOf(
+                                PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                                PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+                                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                            )
+                            if (playingFromDiskCache && isCorruptFile) diskCache.delete(cur.videoId)
                             yt.invalidateAudioUrl(cur.videoId)
                             showToast("Пробуем резервный поток...", false)
                             pendingResumeSeekSec = st.positionSec
                             // Always retry with fast direct 512KB progressive stream (never force slow HLS on transient error!)
-                            playQueueIndex(st.queueIndex, preferHls = false, alternative = usedAlternative, bypassDiskCache = true)
+                            playQueueIndex(st.queueIndex, preferHls = false, alternative = usedAlternative, bypassDiskCache = isCorruptFile)
                             return
                         }
                         if (cur != null) {
@@ -835,9 +844,12 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
         val prevTrackDur = st.currentTrack?.durationSeconds ?: 0
         if (prevTrackId.isNotEmpty() && prevTrackId != track.videoId) {
             lastPlayedVideoId = prevTrackId
+            recentPinnedIds.remove(prevTrackId)
+            recentPinnedIds.addFirst(prevTrackId)
+            while (recentPinnedIds.size > 7) recentPinnedIds.removeLast()
             saveLongTrackPosition(prevTrackId, st.positionSec, prevTrackDur.toDouble())
         }
-        diskCache.setPinnedTracks(track.videoId, lastPlayedVideoId)
+        diskCache.setPinnedTracks(track.videoId, recentPinnedIds)
 
         if (index != st.queueIndex) {
             val savedLong = if (track.durationSeconds >= 600 && track.videoId.isNotEmpty()) {
@@ -886,7 +898,7 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
         playJob = viewModelScope.launch {
             try {
                 var isHlsStream = false
-                val isLongTrack = track.durationSeconds > 600
+                val isLongTrack = track.durationSeconds > 900
                 val cachedDiskFile = if (!bypassDiskCache && !track.hasLocalSource() && track.videoId.isNotEmpty() && !isLongTrack) {
                     diskCache.getCachedFile(track.videoId, track.durationSeconds)
                 } else null
@@ -1003,52 +1015,57 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 prefetchJob = viewModelScope.launch(Dispatchers.IO) {
-                    // Wait until the active track is playing smoothly with a large buffer (>= 25s ahead)
-                    // so background prefetch NEVER steals bandwidth and causes rebuffer loops.
+                    // Wait until playback starts smoothly with a healthy 8s buffer (much faster than old 25s+3s!)
+                    // so CURRENT and JUST-PLAYED tracks get safely cached for instant offline replay!
                     var waited = 0
-                    while (waited < 40) {
+                    while (waited < 30) {
                         ensureActive()
                         val sNow = _uiState.value
                         val ready = sNow.currentTrack == track && sNow.isPlaying && !sNow.isBuffering &&
-                            (playingFromDiskCache || sNow.bufferedSec - sNow.positionSec >= 25.0)
+                            (playingFromDiskCache || sNow.bufferedSec - sNow.positionSec >= 8.0)
                         if (ready) break
-                        delay(1_000L)
+                        delay(500L)
                         waited++
                     }
-                    delay(3_000L)
+                    delay(800L)
                     if (_uiState.value.currentTrack != track) return@launch
                     val q = _uiState.value.queue
                     val candidates = buildList {
-                        // Cache current short track for instant offline replay (skip long >10 min mixes)
+                        // 1. Always cache CURRENT track first (up to 15 min, incl. unknown duration)
                         if (!playingFromDiskCache && track.source != "local" && !track.hasLocalSource() &&
-                            track.durationSeconds in 1..600) {
+                            track.durationSeconds <= 900) {
                             add(track)
                         }
-                        // Cache only next 2 short upcoming tracks to keep bandwidth & cache clean
+                        // 2. Also ensure PREVIOUS track in queue stays cached for instant replay without internet
+                        val prevTrack = q.getOrNull(index - 1)
+                        if (prevTrack != null && prevTrack.source != "local" && !prevTrack.hasLocalSource() &&
+                            prevTrack.durationSeconds <= 900 && prevTrack.videoId != track.videoId) {
+                            add(prevTrack)
+                        }
+                        // 3. Cache next 2 upcoming tracks so playback stays uninterrupted on the road
                         var addedNext = 0
                         var offset = 1
                         while (addedNext < 2 && index + offset < q.size && offset <= 5) {
                             val cand = q[index + offset]
-                            if (cand.source != "local" && !cand.hasLocalSource() && cand.durationSeconds in 1..600) {
+                            if (cand.source != "local" && !cand.hasLocalSource() && cand.durationSeconds <= 900) {
                                 add(cand)
                                 addedNext++
                             }
                             offset++
                         }
                     }
-                    var cachedAny = false
                     for (cand in candidates) {
                         ensureActive()
                         if (cand.videoId.isNotEmpty()) {
                             try {
-                                if (diskCache.prefetchTrack(cand, yt)) cachedAny = true
+                                // Update cached badge/size immediately after EACH track finishes!
+                                if (diskCache.prefetchTrack(cand, yt)) refreshCacheSize()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {
                             }
                         }
                     }
-                    if (cachedAny) refreshCacheSize()
                 }
 
                 if (_uiState.value.isInfiniteMix && !extendingMix && _uiState.value.queue.size - index <= 3) {
@@ -1829,6 +1846,6 @@ class FrostViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        const val APP_VERSION = "1.7.4"
+        const val APP_VERSION = "1.7.5"
     }
 }

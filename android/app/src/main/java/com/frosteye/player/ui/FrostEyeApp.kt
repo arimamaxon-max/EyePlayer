@@ -1039,75 +1039,8 @@ private fun CosmicCornerBackdrop(
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
 
-        val breath = 0.85f + 0.15f * kotlin.math.sin(clock * 0.52f)
-        val sunX = w * 0.96f + kotlin.math.sin(clock * 0.26f) * 18.dp.toPx()
-        val sunY = h * 0.02f + kotlin.math.cos(clock * 0.21f) * 12.dp.toPx()
-
-        // 1. Soft organic horizon solar light blooms (ZERO black holes!)
-        val outerR = w * 0.78f
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(sunRim.copy(alpha = (if (isPlaying) 0.16f else 0.11f) * breath), Color.Transparent),
-                center = Offset(sunX, sunY),
-                radius = outerR
-            ),
-            radius = outerR,
-            center = Offset(sunX, sunY)
-        )
-        val coreR = w * 0.36f
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(sunCore.copy(alpha = (if (isPlaying) 0.15f else 0.10f) * breath), Color.Transparent),
-                center = Offset(sunX, sunY),
-                radius = coreR
-            ),
-            radius = coreR,
-            center = Offset(sunX, sunY)
-        )
-
-        // Subtle opposing warm horizon glow at bottom-left
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(sunRim.copy(alpha = (if (isPlaying) 0.10f else 0.06f) * breath), Color.Transparent),
-                center = Offset(w * 0.04f, h * 0.96f),
-                radius = w * 0.62f
-            ),
-            radius = w * 0.62f,
-            center = Offset(w * 0.04f, h * 0.96f)
-        )
-
-        // 2. Soft diagonal sunbeam rays streaming delicately through smoked glass
-        val rayPath = androidx.compose.ui.graphics.Path()
-        for (r in 0 until 3) {
-            val rPulse = 0.5f + 0.5f * kotlin.math.sin(clock * (0.26f + r * 0.13f) + r * 2.1f)
-            val beamA = (0.03f + rPulse * (if (isPlaying) 0.048f else 0.030f)) * breath
-            val ang = 2.28f + (r - 1) * 0.15f + kotlin.math.sin(clock * 0.18f + r) * 0.03f
-            val len = kotlin.math.max(w, h) * (0.70f + r * 0.10f)
-            val dx = kotlin.math.cos(ang)
-            val dy = kotlin.math.sin(ang)
-            val px = -dy
-            val py = dx
-            val wTop = (14f + r * 7f).dp.toPx()
-            val wBot = (78f + r * 24f).dp.toPx()
-            rayPath.reset()
-            rayPath.moveTo(sunX + px * wTop, sunY + py * wTop)
-            rayPath.lineTo(sunX - px * wTop, sunY - py * wTop)
-            rayPath.lineTo(sunX + dx * len - px * wBot, sunY + dy * len - py * wBot)
-            rayPath.lineTo(sunX + dx * len + px * wBot, sunY + dy * len + py * wBot)
-            rayPath.close()
-            drawPath(
-                path = rayPath,
-                brush = Brush.linearGradient(
-                    0f to sunCore.copy(alpha = beamA),
-                    0.38f to sunRim.copy(alpha = beamA * 0.45f),
-                    1f to Color.Transparent,
-                    start = Offset(sunX, sunY),
-                    end = Offset(sunX + dx * len, sunY + dy * len)
-                )
-            )
-        }
-
-        // 3. Sweeping winter ground-mist veil + 3-layer wind-gusting snowfall with motion streaks
+        // Clean atmospheric backdrop: top-right solar glare & diagonal beams removed by request!
+        // Keep only subtle winter ground mist, smooth soft bokeh snowfall, and rare subtle horizon glints.
         for (m in 0 until 2) {
             val mSpeed = if (m == 0) 0.048f else 0.086f
             val mFrac = ((clock * mSpeed + m * 0.55f) % 1.4f) - 0.2f
@@ -1967,16 +1900,29 @@ private fun QueueStage(
                         enableDismissFromStartToEnd = false,
                         modifier = Modifier.animateItem(),
                         backgroundContent = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(vertical = 2.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0x55F87171))
-                                    .padding(end = 18.dp),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
+                            // Show red delete tint ONLY while actively swiping left — never bleed behind translucent rows!
+                            val swiping = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
+                                dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+                            val swipeAlpha = if (swiping) dismissState.progress.coerceIn(0f, 1f) else 0f
+                            if (swipeAlpha > 0.02f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(vertical = 2.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFFF87171).copy(alpha = 0.34f * swipeAlpha))
+                                        .padding(end = 18.dp),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Удалить",
+                                        tint = Color(0xFFFCA5A5).copy(alpha = swipeAlpha),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else {
+                                Box(Modifier.fillMaxSize())
                             }
                         }
                     ) {

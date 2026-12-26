@@ -19,21 +19,27 @@ class AudioDiskCache(context: Context) {
     @Volatile
     private var pinnedKeys: Set<String> = emptySet()
 
-    private val client = OkHttpClient.Builder()
+    private val client = YouTubeService.sharedStreamClient.newBuilder()
         .connectTimeout(7, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
-        .callTimeout(45, TimeUnit.SECONDS)
-        .followRedirects(true)
+        .callTimeout(55, TimeUnit.SECONDS)
         .build()
 
     private fun safeKey(videoId: String): String =
         videoId.trim().replace(Regex("[^A-Za-z0-9_-]"), "_")
 
-    fun setPinnedTracks(currentVideoId: String?, lastVideoId: String?) {
+    fun setPinnedTracks(currentVideoId: String?, recentVideoIds: Collection<String>) {
         val next = mutableSetOf<String>()
         currentVideoId?.takeIf { it.isNotBlank() }?.let { next.add(safeKey(it)) }
-        lastVideoId?.takeIf { it.isNotBlank() }?.let { next.add(safeKey(it)) }
+        for (id in recentVideoIds) {
+            if (id.isNotBlank()) next.add(safeKey(id))
+            if (next.size >= MAX_PINNED_TRACKS) break
+        }
         pinnedKeys = next
+    }
+
+    fun setPinnedTracks(currentVideoId: String?, lastVideoId: String?) {
+        setPinnedTracks(currentVideoId, if (!lastVideoId.isNullOrBlank()) listOf(lastVideoId) else emptyList())
     }
 
     fun cancelActivePrefetch() {
@@ -114,8 +120,9 @@ class AudioDiskCache(context: Context) {
         if (track.source == "local" || track.hasLocalSource()) return@withContext false
         val id = track.videoId.trim()
         if (id.isEmpty()) return@withContext false
-        // Skip unknown-duration or long tracks/mixes (> 10 min) so they never clog cache or starve bandwidth
-        if (track.durationSeconds <= 0 || track.durationSeconds > MAX_PREFETCH_DURATION_SEC) return@withContext false
+        // Skip only very long mixes (> 15 min) so they never clog mobile cache.
+        // Allow durationSeconds == 0 (unknown duration) and enforce byte cap via clen / MAX_SINGLE_FILE_BYTES.
+        if (track.durationSeconds > MAX_PREFETCH_DURATION_SEC) return@withContext false
         if (getCachedFile(id, track.durationSeconds) != null) return@withContext true
 
         // Keep healthy free space on device storage
@@ -290,12 +297,13 @@ class AudioDiskCache(context: Context) {
     companion object {
         private const val CHUNK_SIZE = 512L * 1024L
         private const val MIN_VALID_BYTES = 16L * 1024L
-        private const val MIN_BYTES_PER_SEC = 3_500L // ~28 kbps sanity floor against truncated stubs
-        private const val MAX_PREFETCH_DURATION_SEC = 600 // 10 min max for background prefetch
-        private const val MAX_SINGLE_FILE_BYTES = 14L * 1024L * 1024L
-        private const val MAX_CACHE_BYTES = 120L * 1024L * 1024L
-        private const val TARGET_AFTER_TRIM_BYTES = 85L * 1024L * 1024L
-        private const val LOW_SPACE_TARGET_BYTES = 40L * 1024L * 1024L
+        private const val MIN_BYTES_PER_SEC = 1_500L // gentle floor (~12 kbps) so quiet VBR Opus tracks are never falsely evicted
+        private const val MAX_PREFETCH_DURATION_SEC = 900 // 15 min max for background caching
+        private const val MAX_SINGLE_FILE_BYTES = 20L * 1024L * 1024L
+        private const val MAX_CACHE_BYTES = 250L * 1024L * 1024L
+        private const val TARGET_AFTER_TRIM_BYTES = 190L * 1024L * 1024L
+        private const val LOW_SPACE_TARGET_BYTES = 60L * 1024L * 1024L
         private const val MIN_FREE_SPACE_BYTES = 150L * 1024L * 1024L
+        private const val MAX_PINNED_TRACKS = 8 // current + last 7 played tracks stay pinned for instant offline replay
     }
 }
